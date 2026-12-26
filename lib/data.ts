@@ -17,8 +17,8 @@ export type Factor = {
   stats: {
     corrAll: number | null;
     corr10: number | null;
-    goldWhenUp: number | null;
-    goldWhenDown: number | null;
+    silverWhenUp: number | null;
+    silverWhenDown: number | null;
     monthsUp: number;
     monthsDown: number;
     latest: number;
@@ -31,13 +31,16 @@ export type Factor = {
   };
 };
 
+/** Annual Silver Institute figures, million troy ounces; balance = supply minus demand. */
+export type SupplyDemandRow = { year: number; supply: number; demand: number; industrial: number; solar: number; balance: number; silver: number };
+
 export type ConeRow = { m: number; p10: number; p25: number; p50: number; p75: number; p90: number };
 
 export type Report = {
   generatedAt: string;
   months: string[];
-  gold: number[];
-  goldReal: number[];
+  silver: number[];
+  silverReal: number[];
   recession: number[];
   daily: [string, number][];
   headline: {
@@ -45,9 +48,10 @@ export type Report = {
     athMonthly: number; athMonth: string; athDaily: number; athDate: string; realStart: number;
   };
   factors: Factor[];
-  centralBanks: { rows: { year: number; tonnes: number; gold: number }[]; median: number; source: string };
+  join: { futuresFrom: string; overlapMonths: number; meanRatio: number; maxGap: number };
+  supplyDemand: { rows: SupplyDemandRow[]; source: string };
   outlook: {
-    mu: number; sigma: number; last: number; cone: ConeRow[];
+    mu: number; sigma: number; goldSigma: number; last: number; cone: ConeRow[];
     history12: { windows: number; shareUp: number; median: number; worst: number; best: number; p10: number; p90: number };
   };
 };
@@ -55,10 +59,11 @@ export type Report = {
 export const report = raw as unknown as Report;
 
 export const CATEGORIES = [
+  "Gold & precious metals",
+  "Industrial demand",
   "Rates & the Fed",
   "Dollar & money",
   "Inflation",
-  "Fear & uncertainty",
-  "Other markets",
-  "Buyers",
+  "Fear & markets",
+  "Supply & demand",
 ] as const;

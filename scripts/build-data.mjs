@@ -1,8 +1,9 @@
-// Builds data/report.json: 30 years of monthly gold prices, ~20 factors that
-// influence gold, statistics on each relationship, and a statistical outlook.
+// Builds data/report.json: 30 years of monthly silver prices, ~20 factors that
+// influence silver, statistics on each relationship, and a statistical outlook.
 // Run with: npm run data
-// Sources: FRED (St. Louis Fed), Yahoo Finance, datahub.io gold-prices,
-// Caldara & Iacoviello Geopolitical Risk Index, World Gold Council (annual, curated).
+// Sources: FRED (St. Louis Fed), Yahoo Finance, World Bank Pink Sheet via the
+// datahub.io silver-prices and gold-prices datasets, Caldara & Iacoviello
+// Geopolitical Risk Index, Silver Institute World Silver Survey (annual, curated).
 
 import { writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -10,8 +11,10 @@ import { fileURLToPath } from "node:url";
 import * as XLSX from "xlsx";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const UA = "Mozilla/5.0 (compatible; goldreport-data/1.0)";
+const UA = "Mozilla/5.0 (compatible; silverreport-data/1.0)";
 const YEARS = 30;
+// Yahoo's silver futures history starts on 30 Aug 2000; the first full month is September.
+const FUTURES_FROM = "2000-09";
 
 async function get(url, as = "text", tries = 4) {
   let lastErr;
@@ -49,17 +52,6 @@ async function fred(id) {
   return m;
 }
 
-async function fredQuarterly(id) {
-  const csv = await get(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${id}&cosd=1994-01-01`);
-  const m = new Map();
-  for (const line of csv.trim().split("\n").slice(1)) {
-    const [d, v] = line.split(",");
-    const n = Number(v);
-    if (v !== "" && v !== "." && Number.isFinite(n)) m.set(d.slice(0, 7), n);
-  }
-  return m;
-}
-
 async function yahoo(symbol, interval = "1mo", from = "1994-01-01") {
   const p1 = Math.floor(new Date(from).getTime() / 1000);
   const p2 = Math.floor(Date.now() / 1000) + 86400;
@@ -89,13 +81,31 @@ function monthlyAvg(rows) {
   return new Map([...acc].map(([k, [s, n]]) => [k, s / n]));
 }
 
-async function goldMonthlyHistory() {
-  const csv = await get("https://raw.githubusercontent.com/datasets/gold-prices/main/data/monthly.csv");
+// World Bank "Pink Sheet" monthly average silver price (London fix), $/troy oz,
+// as republished by DataHub. Used for the months before futures data exists.
+async function silverMonthlyHistory() {
+  const csv = await get("https://raw.githubusercontent.com/datasets/silver-prices/main/data/monthly.csv");
   const m = new Map();
   for (const line of csv.trim().split("\n").slice(1)) {
     const [d, v] = line.split(",");
-    if (Number.isFinite(Number(v))) m.set(d, Number(v));
+    if (v !== "" && Number.isFinite(Number(v))) m.set(d.slice(0, 7), Number(v));
   }
+  if (m.size < 600) throw new Error("silver history: too few rows");
+  return m;
+}
+
+// Monthly average gold price, extended with futures for months the file does not cover yet.
+async function goldMonthly() {
+  const [csv, fut] = await Promise.all([
+    get("https://raw.githubusercontent.com/datasets/gold-prices/main/data/monthly.csv"),
+    yahoo("GC=F", "1d", "2000-08-01"),
+  ]);
+  const m = new Map();
+  for (const line of csv.trim().split("\n").slice(1)) {
+    const [d, v] = line.split(",");
+    if (Number.isFinite(Number(v))) m.set(d.slice(0, 7), Number(v));
+  }
+  for (const [k, v] of monthlyAvg(fut.rows)) if (!m.has(k) && k > "2020-01") m.set(k, v);
   return m;
 }
 
@@ -113,13 +123,25 @@ async function gpr() {
   return m;
 }
 
-// World Gold Council, Gold Demand Trends: net purchases by central banks and
-// other official institutions, tonnes per year. Updated by hand once a year.
-const CENTRAL_BANK_TONNES = [
-  [2010, 79], [2011, 481], [2012, 569], [2013, 629], [2014, 601], [2015, 580],
-  [2016, 390], [2017, 371], [2018, 656], [2019, 650], [2020, 255], [2021, 463],
-  [2022, 1082], [2023, 1037], [2024, 1045], [2025, 863],
+// Silver Institute, World Silver Survey: annual supply and demand in million
+// troy ounces. Updated by hand once a year. balance = supply minus demand.
+// Figures below are from the "Silver Supply and Demand" table in World Silver
+// Survey 2026 (Metals Focus for the Silver Institute, April 2026). Earlier years
+// are left out because that table starts in 2017 and older editions use a
+// different basis for recycling.
+const SUPPLY_DEMAND = [
+  // [year, supply, demand, industrial, solar, balance]
+  [2017, 1024.7, 971.5, 528.0, 99.3, 53.3],
+  [2018, 1014.7, 999.7, 525.8, 87.0, 15.0],
+  [2019, 1016.9, 1005.8, 525.4, 74.9, 11.1],
+  [2020, 981.6, 929.0, 511.9, 82.8, 52.5],
+  [2021, 1018.7, 1102.4, 564.1, 88.9, -83.7],
+  [2022, 1030.1, 1284.1, 592.3, 118.1, -254.0],
+  [2023, 997.0, 1197.0, 657.1, 192.7, -200.1],
+  [2024, 1019.6, 1157.4, 679.0, 197.5, -137.9],
+  [2025, 1090.4, 1130.6, 657.4, 186.6, -40.3],
 ];
+const SUPPLY_DEMAND_SOURCE = "Silver Institute, World Silver Survey 2026";
 
 // ---------- helpers ----------
 
@@ -176,74 +198,85 @@ function forwardFill(arr, limit) {
 // change: how a "move" in the factor is measured (pct = % change, diff = point change)
 
 const FACTORS = [
+  // Gold & precious metals
+  { id: "gold", name: "Gold", series: "Gold price, monthly average", category: "Gold & precious metals", unit: "$/oz", change: "pct", decimals: 0, src: "World Bank via DataHub gold-prices; Yahoo Finance GC=F", load: (ctx) => ctx.gold,
+    theory: "direct",
+    why: "Silver's closest relative, and the biggest single influence on its price. Investors buy both for the same reasons: falling interest rates, a weaker dollar, distrust of paper money. Silver usually follows gold's direction but moves further, up and down." },
+  { id: "gold-silver-ratio", name: "Gold-to-silver ratio", series: "Ounces of silver that one ounce of gold buys", category: "Gold & precious metals", unit: "ratio", change: "pct", decimals: 1, src: "Gold price divided by silver price (sources as above)", load: (ctx) => new Map([...ctx.gold].filter(([k]) => ctx.silver.get(k)).map(([k, v]) => [k, v / ctx.silver.get(k)])),
+    theory: "inverse",
+    why: "How many ounces of silver it takes to buy one ounce of gold. A high ratio means silver is cheap next to gold; a low one means it is expensive. Because silver is in the calculation, the ratio falls whenever silver outruns gold, so read this as a measure of how stretched silver is, not as a separate cause." },
+  { id: "platinum", name: "Platinum", series: "Platinum futures price", category: "Gold & precious metals", unit: "$/oz", change: "pct", decimals: 0, src: "Yahoo Finance PL=F", load: async () => dropFirst(monthlyAvg((await yahoo("PL=F", "1d")).rows)),
+    theory: "direct",
+    why: "The other precious metal that is mostly used by industry, mainly in car exhaust systems. Like silver it is part investment, part raw material, so the two often respond to the same mix of investor mood and factory demand." },
+
+  // Industrial demand
+  { id: "industrial-production", name: "US industrial production", series: "Industrial production index (2017 = 100)", category: "Industrial demand", unit: "index", change: "pct", decimals: 1, src: "FRED INDPRO", load: () => fred("INDPRO"),
+    theory: "direct",
+    why: "The output of US factories, mines and utilities. More than half of the silver used each year goes into industrial products, so busy factories mean more silver bought. The US is only one part of world industry, so treat this as a rough gauge." },
+  { id: "manufacturing-activity", name: "Manufacturing activity", series: "Philadelphia Fed manufacturing survey, current activity", category: "Industrial demand", unit: "index", change: "diff", decimals: 1, src: "FRED GACDFSA066MSFRBPHI", load: () => fred("GACDFSA066MSFRBPHI"),
+    theory: "direct",
+    why: "A monthly survey that asks manufacturers whether business is getting better or worse. Above zero means more firms report growth than decline. It turns earlier than production figures, so it gives an early read on factory demand for metals." },
+  { id: "electronics", name: "Chips and electronics output", series: "US semiconductor and electronic component production (2017 = 100)", category: "Industrial demand", unit: "index", change: "pct", decimals: 1, src: "FRED IPG3344S", load: () => fred("IPG3344S"),
+    theory: "direct",
+    why: "Silver conducts electricity better than any other metal, so it is in almost every circuit, switch and solar cell. This index tracks US output of semiconductors and electronic parts, the category that includes solar cells. It is a proxy for electronics demand, not a count of silver used." },
+  { id: "global-growth", name: "Global growth signal", series: "OECD leading indicator for the G7 economies", category: "Industrial demand", unit: "index", change: "diff", decimals: 2, src: "FRED G7LOLITOAASTSAM", load: () => fred("G7LOLITOAASTSAM"),
+    theory: "direct",
+    why: "A composite built by the OECD to flag turning points in the seven largest advanced economies. Above 100 points to faster growth than usual, below 100 to slower. It stands in here for world industrial demand, though it leaves out China, the largest silver user." },
+  { id: "copper", name: "Copper", series: "Global copper price", category: "Industrial demand", unit: "$/t", change: "pct", decimals: 0, src: "FRED PCOPPUSDM", load: () => fred("PCOPPUSDM"),
+    theory: "direct",
+    why: "The classic industrial metal. Copper rises when world factories and builders are busy, and much silver is mined as a by-product of copper, lead and zinc. When copper and silver rise together, industry is usually the reason." },
+
   // Rates & the Fed
   { id: "real-yield", name: "Real interest rates", series: "10-year TIPS yield", category: "Rates & the Fed", unit: "%", change: "diff", decimals: 2, src: "FRED DFII10", load: () => fred("DFII10"),
     theory: "inverse",
-    why: "Gold pays no interest. When inflation-adjusted yields on safe bonds rise, holding gold costs more in missed income; when they fall or go negative, gold looks better. This was the single most reliable driver of gold from 2003 to 2021." },
+    why: "Silver pays no interest. When inflation-adjusted yields on safe bonds rise, holding silver costs more in missed income; when they fall or go negative, silver looks better. This works on silver the same way it works on gold." },
   { id: "treasury-10y", name: "10-year Treasury yield", series: "10-year Treasury yield", category: "Rates & the Fed", unit: "%", change: "diff", decimals: 2, src: "FRED DGS10", load: () => fred("DGS10"),
-    theory: "inverse",
-    why: "The headline borrowing rate for the US government. Higher yields make bonds a stronger competitor to gold. It matters less than the real yield, because part of any move is just inflation expectations." },
+    theory: "mixed",
+    why: "The headline borrowing rate for the US government. Higher yields make bonds a stronger rival to silver as a place to put money, but yields also rise when the economy is strong, which is good for industrial demand. The two effects pull in opposite directions." },
   { id: "fed-funds", name: "Fed policy rate", series: "Effective federal funds rate", category: "Rates & the Fed", unit: "%", change: "diff", decimals: 2, src: "FRED FEDFUNDS", load: () => fred("FEDFUNDS"),
-    theory: "inverse",
-    why: "The Federal Reserve's overnight rate sets the tone for every other rate. Gold has tended to do well once a cutting cycle begins and to struggle while the Fed is hiking quickly." },
-  { id: "fed-balance-sheet", name: "Fed balance sheet", series: "Federal Reserve total assets", category: "Rates & the Fed", unit: "$tn", change: "pct", decimals: 2, scale: 1e-6, src: "FRED WALCL", load: () => fred("WALCL"),
-    theory: "direct",
-    why: "When the Fed buys bonds with newly created money (quantitative easing), its balance sheet grows. Investors often buy gold as protection against the currency debasement they fear will follow." },
+    theory: "mixed",
+    why: "The Federal Reserve's overnight rate sets the tone for every other rate. Cuts lower the cost of holding silver, but the Fed usually cuts because the economy is weakening, which hurts the industrial side of demand." },
 
   // Dollar & money
   { id: "dollar", name: "US dollar strength", series: "Broad trade-weighted dollar index", category: "Dollar & money", unit: "index", change: "pct", decimals: 1, src: "FRED DTWEXBGS, TWEXBMTH", load: dollar,
     theory: "inverse",
-    why: "Gold is priced in dollars worldwide. A stronger dollar makes gold more expensive for everyone paying in other currencies, which cools demand. A weaker dollar does the opposite." },
+    why: "Silver is priced in dollars worldwide. A stronger dollar makes it more expensive for everyone paying in other currencies, which cools demand. A weaker dollar does the opposite." },
   { id: "m2", name: "Money supply", series: "US M2 money stock", category: "Dollar & money", unit: "$tn", change: "pct", decimals: 2, scale: 1e-3, src: "FRED M2SL", load: () => fred("M2SL"),
     theory: "direct",
-    why: "The total amount of dollars in circulation and in bank accounts. Over decades, gold's price has roughly kept pace with the growth in money. More dollars chasing a nearly fixed stock of gold." },
-  { id: "federal-debt", name: "US federal debt", series: "Total public debt", category: "Dollar & money", unit: "$tn", change: "pct", decimals: 2, scale: 1e-6, src: "FRED GFDEBTN", load: () => fredQuarterly("GFDEBTN"), fill: 5,
-    theory: "direct",
-    why: "A rising debt pile raises doubts about how it will be repaid: by higher taxes, by inflation, or by a weaker dollar. Gold is the classic hedge against the last two." },
+    why: "The total amount of dollars in circulation and in bank accounts. The argument is that more dollars chasing a limited supply of metal should lift its price over time. For silver the month-to-month evidence is thin." },
 
   // Inflation
   { id: "inflation", name: "Inflation", series: "US CPI, year-over-year", category: "Inflation", unit: "%", change: "diff", decimals: 1, src: "FRED CPIAUCSL", load: cpiYoY,
     theory: "direct",
-    why: "Gold's oldest job is to hold its value while paper money loses purchasing power. The link is strongest when inflation surprises people and weakest when central banks respond with sharp rate hikes." },
+    why: "Precious metals are bought to hold value while paper money loses purchasing power. Rising inflation also tends to arrive with a hot economy and high commodity prices, both of which help silver." },
   { id: "inflation-expectations", name: "Inflation expectations", series: "10-year breakeven inflation rate", category: "Inflation", unit: "%", change: "diff", decimals: 2, src: "FRED T10YIE", load: () => fred("T10YIE"),
     theory: "direct",
-    why: "What bond investors expect inflation to average over the next ten years. Markets move on expectations, so this often leads gold more than reported inflation does." },
+    why: "What bond investors expect inflation to average over the next ten years. Markets move on expectations, and this measure also rises when investors turn optimistic about growth, so it captures both sides of silver's character." },
   { id: "oil", name: "Crude oil", series: "WTI crude oil spot price", category: "Inflation", unit: "$/bbl", change: "pct", decimals: 2, src: "FRED WTISPLC", load: () => fred("WTISPLC"),
     theory: "direct",
-    why: "Oil feeds into the price of almost everything, so oil spikes raise inflation fears. Oil shocks also tend to arrive with geopolitical trouble, which sends investors toward gold." },
+    why: "Oil feeds into the price of almost everything, so oil spikes raise inflation fears. Energy is also a large cost of mining and refining silver, and oil and metals often rise together in a commodity boom." },
 
-  // Fear & uncertainty
-  { id: "vix", name: "Stock market fear", series: "VIX volatility index", category: "Fear & uncertainty", unit: "index", change: "diff", decimals: 1, src: "FRED VIXCLS", load: () => fred("VIXCLS"),
-    theory: "direct",
-    why: "The VIX measures how much turbulence traders expect in US stocks. Gold is a safe haven, but in a true panic investors sometimes sell gold too in order to raise cash, so the link is weaker than most people assume." },
-  { id: "geopolitical-risk", name: "Geopolitical risk", series: "Caldara-Iacoviello GPR index", category: "Fear & uncertainty", unit: "index", change: "diff", decimals: 0, src: "Caldara & Iacoviello", load: gpr,
-    theory: "direct",
-    why: "An index built from newspaper coverage of wars, terrorism and international tension. Gold usually jumps when a crisis breaks, though the bump often fades unless the event changes the economic picture." },
-  { id: "policy-uncertainty", name: "Economic policy uncertainty", series: "US Economic Policy Uncertainty index", category: "Fear & uncertainty", unit: "index", change: "diff", decimals: 0, src: "FRED USEPUINDXM", load: () => fred("USEPUINDXM"),
-    theory: "direct",
-    why: "Tracks how often the news mentions uncertainty about taxes, spending, trade and regulation. When the rules of the game are unclear, investors hold more gold." },
-  { id: "credit-spreads", name: "Credit stress", series: "Baa corporate bond spread over Treasuries", category: "Fear & uncertainty", unit: "pts", change: "diff", decimals: 2, src: "FRED BAA10Y", load: () => fred("BAA10Y"),
-    theory: "direct",
-    why: "The extra yield investors demand to lend to companies instead of the government. A widening spread signals worry about defaults and the financial system, the kind of worry gold is bought to insure against." },
-  { id: "unemployment", name: "Unemployment", series: "US unemployment rate", category: "Fear & uncertainty", unit: "%", change: "diff", decimals: 1, src: "FRED UNRATE", load: () => fred("UNRATE"),
-    theory: "direct",
-    why: "Rising unemployment means a weakening economy, which pushes the Fed to cut rates and print money. Gold tends to benefit from the policy response more than from the job losses themselves." },
-
-  // Markets
-  { id: "sp500", name: "US stocks", series: "S&P 500 index", category: "Other markets", unit: "index", change: "pct", decimals: 0, src: "Yahoo Finance ^GSPC", load: async () => monthlyAvg((await yahoo("^GSPC", "1d")).rows),
+  // Fear & markets
+  { id: "sp500", name: "US stocks", series: "S&P 500 index", category: "Fear & markets", unit: "index", change: "pct", decimals: 0, src: "Yahoo Finance ^GSPC", load: async () => monthlyAvg((await yahoo("^GSPC", "1d")).rows),
     theory: "mixed",
-    why: "Stocks compete with gold for investors' money. Over long stretches the two move almost independently, which is exactly why gold is used to diversify a stock portfolio." },
-  { id: "silver", name: "Silver", series: "Silver futures price", category: "Other markets", unit: "$/oz", change: "pct", decimals: 2, src: "Yahoo Finance SI=F", load: async () => monthlyAvg((await yahoo("SI=F", "1d")).rows),
-    theory: "direct",
-    why: "Gold's closest relative. The two metals rise and fall together, with silver moving more sharply in both directions. Silver confirms a gold trend more than it causes one." },
-  { id: "copper", name: "Copper", series: "Global copper price", category: "Other markets", unit: "$/t", change: "pct", decimals: 0, src: "FRED PCOPPUSDM", load: () => fred("PCOPPUSDM"),
-    theory: "direct",
-    why: "Copper tracks global industrial growth, especially in China and India, the two biggest buyers of gold jewellery. A booming commodity cycle tends to lift all metals together." },
-  { id: "bitcoin", name: "Bitcoin", series: "Bitcoin price", category: "Other markets", unit: "$", change: "pct", decimals: 0, src: "Yahoo Finance BTC-USD", load: async () => monthlyAvg((await yahoo("BTC-USD", "1d")).rows),
+    why: "Stocks rise when investors are confident about the economy. Gold often ignores that, but silver's industrial side means it can rise with stocks in a boom and fall with them in a slump." },
+  { id: "vix", name: "Stock market fear", series: "VIX volatility index", category: "Fear & markets", unit: "index", change: "diff", decimals: 1, src: "FRED VIXCLS", load: () => fred("VIXCLS"),
     theory: "mixed",
-    why: "Often called digital gold, Bitcoin appeals to some of the same buyers who distrust paper money. In practice it has traded more like a high-risk tech stock than like a safe haven." },
+    why: "The VIX measures how much turbulence traders expect in US stocks. Silver is sometimes called a safe haven, but in a real panic it has often fallen with other industrial commodities as investors raise cash." },
+  { id: "credit-spreads", name: "Credit stress", series: "Baa corporate bond spread over Treasuries", category: "Fear & markets", unit: "pts", change: "diff", decimals: 2, src: "FRED BAA10Y", load: () => fred("BAA10Y"),
+    theory: "mixed",
+    why: "The extra yield investors demand to lend to companies instead of the government. A widening spread signals worry about defaults and recession. That worry can help gold, but it points to weaker factory demand for silver." },
+  { id: "geopolitical-risk", name: "Geopolitical risk", series: "Caldara-Iacoviello GPR index", category: "Fear & markets", unit: "index", change: "diff", decimals: 0, src: "Caldara & Iacoviello", load: gpr,
+    theory: "direct",
+    why: "An index built from newspaper coverage of wars, terrorism and international tension. Crises can send investors toward precious metals, though silver's response has been smaller and less dependable than gold's." },
 ];
 
+function dropFirst(m) {
+  // the first month of a futures history is usually a partial month
+  const k = [...m.keys()].sort()[0];
+  m.delete(k);
+  return m;
+}
 async function dollar() {
   const [neu, old] = await Promise.all([fred("DTWEXBGS"), fred("TWEXBMTH")]);
   // splice the discontinued goods-only index onto the current broad index
@@ -266,19 +299,28 @@ async function cpiYoY() {
 // ---------- build ----------
 
 async function main() {
-  console.log("Fetching gold…");
-  const [hist, daily, cpi, usrec] = await Promise.all([
-    goldMonthlyHistory(),
-    yahoo("GC=F", "1d", "2000-08-01"),
+  console.log("Fetching silver…");
+  const [hist, daily, cpi, usrec, goldMap] = await Promise.all([
+    silverMonthlyHistory(),
+    yahoo("SI=F", "1d", "2000-08-01"),
     fred("CPIAUCSL"),
     fred("USREC"),
+    goldMonthly(),
   ]);
 
-  // Monthly gold: published monthly averages, extended with futures for any
-  // month the history file does not yet cover.
+  // Monthly silver: World Bank monthly averages before futures data exists,
+  // then the monthly average of daily futures closes. No rescaling is applied
+  // at the join; the overlap check below records how closely the two agree.
   const dailyMonthly = monthlyAvg(daily.rows);
-  const goldMap = new Map(hist);
-  for (const [k, v] of dailyMonthly) if (!goldMap.has(k) && k > "2020-01") goldMap.set(k, v);
+  const silverMap = new Map();
+  for (const [k, v] of hist) if (k < FUTURES_FROM) silverMap.set(k, v);
+  for (const [k, v] of dailyMonthly) if (k >= FUTURES_FROM) silverMap.set(k, v);
+  for (const [k, v] of hist) if (!silverMap.has(k)) silverMap.set(k, v);
+  const ratios = [];
+  for (const [k, v] of dailyMonthly) if (k >= FUTURES_FROM && hist.has(k)) ratios.push(v / hist.get(k));
+  if (ratios.length < 120) throw new Error("silver join: overlap too short to check");
+  const joinRatio = mean(ratios);
+  if (Math.abs(joinRatio - 1) > 0.02) throw new Error(`silver join: futures and World Bank series differ by ${((joinRatio - 1) * 100).toFixed(1)}%`);
 
   const lastDaily = daily.rows[daily.rows.length - 1];
   const endMonth = lastDaily[0].slice(0, 7);
@@ -289,32 +331,33 @@ async function main() {
   const off = 12;
   const months = allMonths.slice(off);
 
-  const goldAll = align(goldMap, allMonths);
-  if (goldAll.some((v) => v == null)) throw new Error("gap in monthly gold series");
-  const goldYoY = change(goldAll, 12, "pct");
+  const silverAll = align(silverMap, allMonths);
+  if (silverAll.some((v) => v == null)) throw new Error("gap in monthly silver series");
+  const silverYoY = change(silverAll, 12, "pct");
 
-  // Inflation-adjusted gold in today's dollars
+  // Inflation-adjusted silver in today's dollars
   const cpiAll = forwardFill(align(cpi, allMonths), 3);
   const cpiLast = cpiAll.filter((v) => v != null).at(-1);
-  const goldReal = goldAll.map((g, i) => (cpiAll[i] ? (g * cpiLast) / cpiAll[i] : null));
+  const silverReal = silverAll.map((g, i) => (cpiAll[i] ? (g * cpiLast) / cpiAll[i] : null));
 
+  const ctx = { silver: silverMap, gold: goldMap };
   const factors = [];
   for (const f of FACTORS) {
     console.log(`Fetching ${f.name}…`);
-    const map = await f.load();
+    const map = await f.load(ctx);
     let vals = align(map, allMonths).map((v) => (v == null ? null : v * (f.scale ?? 1)));
     vals = forwardFill(vals, f.fill ?? 0);
     const yoy = change(vals, 12, f.change);
 
-    const span = (from) => [goldYoY.slice(from), yoy.slice(from)];
+    const span = (from) => [silverYoY.slice(from), yoy.slice(from)];
     const corrAll = corr(...span(off));
     const corr10 = corr(...span(allMonths.length - 120));
 
-    // gold's average 12-month return when the factor rose vs fell over the same 12 months
+    // silver's average 12-month return when the factor rose vs fell over the same 12 months
     const up = [], down = [];
     for (let i = off; i < allMonths.length; i++) {
-      if (yoy[i] == null || goldYoY[i] == null) continue;
-      (yoy[i] > 0 ? up : down).push(goldYoY[i]);
+      if (yoy[i] == null || silverYoY[i] == null) continue;
+      (yoy[i] > 0 ? up : down).push(silverYoY[i]);
     }
 
     // where it stands now: latest 6-month move versus its own history
@@ -334,8 +377,8 @@ async function main() {
       values: vals.slice(off).map((v) => round(v, Math.max(f.decimals, 2))),
       stats: {
         corrAll: round(corrAll), corr10: round(corr10),
-        goldWhenUp: up.length >= 12 ? round(mean(up), 1) : null,
-        goldWhenDown: down.length >= 12 ? round(mean(down), 1) : null,
+        silverWhenUp: up.length >= 12 ? round(mean(up), 1) : null,
+        silverWhenDown: down.length >= 12 ? round(mean(down), 1) : null,
         monthsUp: up.length, monthsDown: down.length,
         latest: round(vals[li], Math.max(f.decimals, 2)), latestMonth: allMonths[li],
         change6: round(ch6[li], 2), change12: round(yoy[li], 2), z: round(z),
@@ -344,27 +387,29 @@ async function main() {
     });
   }
 
-  // Central banks (annual): compare each year's buying with gold's gain that year
+  // Supply and demand (annual): each year's figures next to silver's average price that year
   const yearAvg = (y) => {
-    const v = allMonths.map((k, i) => (k.startsWith(String(y)) ? goldAll[i] : null)).filter((x) => x != null);
+    const v = allMonths.map((k, i) => (k.startsWith(String(y)) ? silverAll[i] : null)).filter((x) => x != null);
     return v.length ? mean(v) : null;
   };
-  const cb = CENTRAL_BANK_TONNES.map(([y, t]) => ({ year: y, tonnes: t, gold: round(yearAvg(y), 0) }));
-  const cbMedian = [...cb.map((c) => c.tonnes)].sort((a, b) => a - b)[Math.floor(cb.length / 2)];
+  const sdRows = SUPPLY_DEMAND.map(([year, supply, demand, industrial, solar, balance]) => ({ year, supply, demand, industrial, solar, balance, silver: round(yearAvg(year), 2) }));
 
-  // ---------- outlook: what gold's own 30-year history implies ----------
-  const win = goldAll.slice(off - 1);
+  // ---------- outlook: what silver's own 30-year history implies ----------
+  const win = silverAll.slice(off - 1);
   const logRet = win.slice(1).map((v, i) => Math.log(v / win[i]));
   const mu = mean(logRet), sigma = sd(logRet);
+  // gold's monthly variability over the same months, for comparison in the copy
+  const goldWin = align(goldMap, allMonths).slice(off - 1);
+  const goldRet = goldWin.slice(1).map((v, i) => (v && goldWin[i] ? Math.log(v / goldWin[i]) : null)).filter((v) => v != null);
   const last = lastDaily[1];
   const Z = { p10: -1.2816, p25: -0.6745, p50: 0, p75: 0.6745, p90: 1.2816 };
   const cone = [];
   for (let m = 0; m <= 24; m++) {
     const row = { m };
-    for (const [k, z] of Object.entries(Z)) row[k] = round(last * Math.exp(mu * m + z * sigma * Math.sqrt(m)), 0);
+    for (const [k, z] of Object.entries(Z)) row[k] = round(last * Math.exp(mu * m + z * sigma * Math.sqrt(m)), 2);
     cone.push(row);
   }
-  const yoyWin = goldYoY.slice(off).filter((v) => v != null).sort((a, b) => a - b);
+  const yoyWin = silverYoY.slice(off).filter((v) => v != null).sort((a, b) => a - b);
   const q = (p) => yoyWin[Math.min(yoyWin.length - 1, Math.floor(p * yoyWin.length))];
   const history12 = {
     windows: yoyWin.length,
@@ -374,35 +419,36 @@ async function main() {
   };
 
   // ---------- headline numbers ----------
-  const g = goldAll.slice(off);
+  const g = silverAll.slice(off);
   const athI = g.indexOf(Math.max(...g));
   const dailyAth = daily.rows.reduce((a, r) => (r[1] > a[1] ? r : a));
   const fiveYearsAgo = `${ey - 5}-${String(em).padStart(2, "0")}`;
   const report = {
     generatedAt: new Date().toISOString(),
     months,
-    gold: g.map((v) => round(v, 1)),
-    goldReal: goldReal.slice(off).map((v) => round(v, 0)),
+    silver: g.map((v) => round(v, 3)),
+    silverReal: silverReal.slice(off).map((v) => round(v, 2)),
     recession: align(usrec, months).map((v) => (v ? 1 : 0)),
-    daily: daily.rows.filter((r) => r[0] >= fiveYearsAgo).map(([d, v]) => [d, round(v, 1)]),
+    daily: daily.rows.filter((r) => r[0] >= fiveYearsAgo).map(([d, v]) => [d, round(v, 3)]),
     headline: {
-      last: round(last, 1), lastDate: lastDaily[0],
-      prev: round(daily.rows.at(-2)[1], 1),
-      start: round(g[0], 1), startMonth: months[0],
+      last: round(last, 3), lastDate: lastDaily[0],
+      prev: round(daily.rows.at(-2)[1], 3),
+      start: round(g[0], 2), startMonth: months[0],
       cagr: round((Math.pow(last / g[0], 1 / YEARS) - 1) * 100, 1),
-      athMonthly: round(g[athI], 0), athMonth: months[athI],
-      athDaily: round(dailyAth[1], 0), athDate: dailyAth[0],
-      realStart: round(goldReal[off], 0),
+      athMonthly: round(g[athI], 2), athMonth: months[athI],
+      athDaily: round(dailyAth[1], 2), athDate: dailyAth[0],
+      realStart: round(silverReal[off], 2),
     },
+    join: { futuresFrom: FUTURES_FROM, overlapMonths: ratios.length, meanRatio: round(joinRatio, 4), maxGap: round(Math.max(...ratios.map((r) => Math.abs(r - 1))) * 100, 1) },
     factors,
-    centralBanks: { rows: cb, median: cbMedian, source: "World Gold Council, Gold Demand Trends" },
-    outlook: { mu: round(mu * 100, 3), sigma: round(sigma * 100, 2), last: round(last, 0), cone, history12 },
+    supplyDemand: { rows: sdRows, source: SUPPLY_DEMAND_SOURCE },
+    outlook: { mu: round(mu * 100, 3), sigma: round(sigma * 100, 2), goldSigma: round(sd(goldRet) * 100, 2), last: round(last, 2), cone, history12 },
   };
 
   const out = join(ROOT, "data", "report.json");
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, JSON.stringify(report));
-  console.log(`Wrote ${out}: ${months[0]} → ${months.at(-1)}, ${factors.length + 1} factors, gold $${last}`);
+  console.log(`Wrote ${out}: ${months[0]} → ${months.at(-1)}, ${factors.length} factors, silver $${last}`);
 }
 
 main().catch((e) => {

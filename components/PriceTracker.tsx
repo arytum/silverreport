@@ -5,8 +5,8 @@ import { TimeChart } from "./TimeChart";
 
 type Props = {
   months: string[];
-  gold: number[];
-  goldReal: number[];
+  silver: number[];
+  silverReal: number[];
   recession: number[];
   daily: [string, number][];
   last: number;
@@ -84,8 +84,8 @@ export function PriceTracker(p: Props) {
       const from = Math.max(0, p.months.length - r.months);
       const labels = p.months.slice(from);
       // end the line at the current price so it agrees with the headline and tiles
-      const ys = (real ? p.goldReal : p.gold).slice(from);
-      ys[ys.length - 1] = real ? (ys[ys.length - 1] * price) / p.gold[p.gold.length - 1] : price;
+      const ys = (real ? p.silverReal : p.silver).slice(from);
+      ys[ys.length - 1] = real ? (ys[ys.length - 1] * price) / p.silver[p.silver.length - 1] : price;
       const text = labels.map(monthLabel);
       text[text.length - 1] = "Now";
       return {
@@ -120,7 +120,7 @@ export function PriceTracker(p: Props) {
     <div>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div>
-          <div className="text-[13px] font-medium uppercase tracking-wider text-ink-2">Gold, US dollars per troy ounce</div>
+          <div className="text-[13px] font-medium uppercase tracking-wider text-ink-2">Silver, US dollars per troy ounce</div>
           <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <span className="font-display text-[52px] leading-none font-medium tracking-tight sm:text-[68px]">{usd(price, 2)}</span>
             <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[15px] font-semibold ${up ? "bg-good-bg text-good" : "bg-bad-bg text-bad"}`}>
@@ -151,7 +151,7 @@ export function PriceTracker(p: Props) {
           </div>
           {long && (
             <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-ink-2">
-              <input type="checkbox" checked={real} onChange={(e) => setReal(e.target.checked)} className="h-4 w-4 accent-[var(--gold)]" />
+              <input type="checkbox" checked={real} onChange={(e) => setReal(e.target.checked)} className="h-4 w-4 accent-[var(--silver)]" />
               Adjust for inflation
             </label>
           )}
@@ -165,7 +165,7 @@ export function PriceTracker(p: Props) {
           <>
             <div className="mt-4 flex min-h-[44px] flex-wrap items-baseline justify-between gap-x-4 text-[13px] text-ink-2" aria-live="off">
               {hi != null ? (
-                <span><span className="text-ink-2">{s.labels[hi]}</span> <span className="tnum ml-1 text-[20px] font-semibold text-ink">{usd(s.ys[hi], long ? 0 : 2)}</span></span>
+                <span><span className="text-ink-2">{s.labels[hi]}</span> <span className="tnum ml-1 text-[20px] font-semibold text-ink">{usd(s.ys[hi], range === "1D" || range === "1W" ? 3 : 2)}</span></span>
               ) : (
                 <span>
                   <span className={`tnum text-[20px] font-semibold ${periodChange >= 0 ? "text-good" : "text-bad"}`}>{pct(periodChange, intraday ? 2 : 1)}</span>
@@ -176,10 +176,10 @@ export function PriceTracker(p: Props) {
             </div>
 
             <TimeChart
-              xs={s.xs} ys={s.ys} color="var(--gold)" height={320} log={long && !real} area areaColor="var(--gold-soft)"
-              fmt={(v) => (long && v >= 1000 ? `$${v / 1000}k` : usd(v))}
+              xs={s.xs} ys={s.ys} color="var(--silver)" height={320} log={long && !real} area areaColor="var(--silver-soft)"
+              fmt={(v) => `$${Number(v.toFixed(2))}`}
               hover={hi} onHover={setHover} shade={s.shade} localTime={intraday} gapMs={range === "1D" ? 20 * 60000 : range === "1W" ? 2 * 3600000 : undefined}
-              label={`Gold price, ${range} range, from ${usd(first)} to ${usd(end)}`}
+              label={`Silver price, ${range} range, from ${usd(first, 2)} to ${usd(end, 2)}`}
             />
           </>
         )}

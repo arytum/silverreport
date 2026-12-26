@@ -2,10 +2,10 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import type { Factor, Report, Signal } from "@/lib/data";
 import { CATEGORIES } from "@/lib/data";
-import { factorValue, linkWords, monthLabel, num, pct, signed, ts, usd } from "@/lib/format";
+import { factorValue, linkWords, monthLabel, num, pct, price, signed, ts } from "@/lib/format";
 import { TimeChart } from "./TimeChart";
 import { SignalBadge } from "./SignalBadge";
-import { CentralBankChart } from "./CentralBankChart";
+import { SupplyDemandChart } from "./SupplyDemandChart";
 
 const RANGES = [
   { id: "30Y", n: 9999 },
@@ -21,9 +21,9 @@ function verdictText(f: Factor) {
   const moved = c === 0 ? "was flat" : `${c > 0 ? "rose" : "fell"} ${amount}`;
   const size = Math.abs(z) <= 0.5 ? "about normal for it" : z > 0 ? (c > 0 ? "a bigger rise than usual" : "a smaller fall than usual") : c > 0 ? "a smaller rise than usual" : "a bigger fall than usual";
   const first = `Over the last six months it ${moved}, ${size}.`;
-  if (signal === "mixed") return `${first} Its link to gold is too weak to call it either way.`;
-  if (signal === "neutral") return `${first} Not enough of a move to count for or against gold.`;
-  return `${first} It tends to move ${corrAll! > 0 ? "with" : "against"} gold, so that ${signal === "tailwind" ? "supports" : "weighs on"} the price.`;
+  if (signal === "mixed") return `${first} Its link to silver is too weak to call it either way.`;
+  if (signal === "neutral") return `${first} Not enough of a move to count for or against silver.`;
+  return `${first} It tends to move ${corrAll! > 0 ? "with" : "against"} silver, so that ${signal === "tailwind" ? "supports" : "weighs on"} the price.`;
 }
 
 function changeText(f: Factor) {
@@ -33,9 +33,9 @@ function changeText(f: Factor) {
   return `${signed(c, f.decimals)}${f.unit === "%" || f.unit === "pts" ? " pts" : ""}`;
 }
 
-type Props = Pick<Report, "months" | "gold" | "recession" | "factors" | "centralBanks"> & { cbSignal: Signal };
+type Props = Pick<Report, "months" | "silver" | "recession" | "factors" | "supplyDemand"> & { sdSignal: Signal };
 
-export function Factors({ months, gold, recession, factors, centralBanks, cbSignal }: Props) {
+export function Factors({ months, silver, recession, factors, supplyDemand, sdSignal }: Props) {
   const [cat, setCat] = useState<string>("All");
   const [range, setRange] = useState<RangeId>("30Y");
 
@@ -55,7 +55,7 @@ export function Factors({ months, gold, recession, factors, centralBanks, cbSign
   const from = Math.max(0, months.length - n);
   const xs = useMemo(() => months.slice(from).map(ts), [months, from]);
   const labels = useMemo(() => months.slice(from).map(monthLabel), [months, from]);
-  const goldS = useMemo(() => gold.slice(from), [gold, from]);
+  const silverS = useMemo(() => silver.slice(from), [silver, from]);
   const shade = useMemo(() => recession.slice(from), [recession, from]);
 
   const cats = ["All", ...CATEGORIES];
@@ -97,9 +97,9 @@ export function Factors({ months, gold, recession, factors, centralBanks, cbSign
           <h3 className="font-display text-[24px] font-medium">{c}</h3>
           <div className="mt-4 grid gap-5 lg:grid-cols-2">
             {factors.filter((f) => f.category === c).map((f) => (
-              <FactorCard key={f.id} f={f} from={from} xs={xs} labels={labels} gold={goldS} shade={shade} />
+              <FactorCard key={f.id} f={f} from={from} xs={xs} labels={labels} silver={silverS} shade={shade} />
             ))}
-            {c === "Buyers" && <CentralBankCard cb={centralBanks} signal={cbSignal} />}
+            {c === "Supply & demand" && <SupplyDemandCard sd={supplyDemand} signal={sdSignal} />}
           </div>
         </div>
       ))}
@@ -117,7 +117,7 @@ function Stat({ label, value, sub }: { label: string; value: React.ReactNode; su
   );
 }
 
-const FactorCard = memo(function FactorCard({ f, from, xs, labels, gold, shade }: { f: Factor; from: number; xs: number[]; labels: string[]; gold: number[]; shade: number[] }) {
+const FactorCard = memo(function FactorCard({ f, from, xs, labels, silver, shade }: { f: Factor; from: number; xs: number[]; labels: string[]; silver: number[]; shade: number[] }) {
   const [hover, setHover] = useState<number | null>(null);
   const ys = useMemo(() => f.values.slice(from), [f, from]);
   const lw = linkWords(f.stats.corrAll);
@@ -145,11 +145,11 @@ const FactorCard = memo(function FactorCard({ f, from, xs, labels, gold, shade }
 
       <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4">
         <Stat label="Now" value={factorValue(s.latest, f.unit, f.decimals)} sub={`${changeText(f)} in 12 months`} />
-        <Stat label="Link to gold" value={`${lw.strength}${s.corrAll != null ? ` (${signed(s.corrAll)})` : ""}`} sub={lw.detail} />
-        {s.goldWhenUp != null && s.goldWhenDown != null ? (
+        <Stat label="Link to silver" value={`${lw.strength}${s.corrAll != null ? ` (${signed(s.corrAll)})` : ""}`} sub={lw.detail} />
+        {s.silverWhenUp != null && s.silverWhenDown != null ? (
           <>
-            <Stat label="Gold, in years it rose" value={pct(s.goldWhenUp)} sub="average 12-month gold return" />
-            <Stat label="Gold, in years it fell" value={pct(s.goldWhenDown)} sub="average 12-month gold return" />
+            <Stat label="Silver, in years it rose" value={pct(s.silverWhenUp)} sub="average 12-month silver return" />
+            <Stat label="Silver, in years it fell" value={pct(s.silverWhenDown)} sub="average 12-month silver return" />
           </>
         ) : (
           <div className="col-span-2 text-[13px] text-ink-2">
@@ -167,10 +167,10 @@ const FactorCard = memo(function FactorCard({ f, from, xs, labels, gold, shade }
       <div className="mt-4 border-t border-line pt-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
           <span className="text-ink-2">{labels[i]}</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-gold" /><span className="text-ink-2">Gold</span> <span className="tnum font-semibold">{usd(gold[i])}</span></span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-silver" /><span className="text-ink-2">Silver</span> <span className="tnum font-semibold">{price(silver[i])}</span></span>
           <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-factor" /><span className="text-ink-2">{f.name}</span> <span className="tnum font-semibold">{fv != null ? factorValue(fv, f.unit, f.decimals) : "no data"}</span></span>
         </div>
-        <TimeChart xs={xs} ys={gold} color="var(--gold)" height={120} log showX={false} fmt={(v) => (v >= 1000 ? `$${v / 1000}k` : `$${v}`)} hover={hover} onHover={setHover} shade={shade} label={`Gold price since ${labels[0]}`} />
+        <TimeChart xs={xs} ys={silver} color="var(--silver)" height={120} log showX={false} fmt={(v) => `$${v}`} hover={hover} onHover={setHover} shade={shade} label={`Silver price since ${labels[0]}`} />
         <TimeChart xs={xs} ys={ys} color="var(--factor)" height={150} fmt={axisFmt} hover={hover} onHover={setHover} shade={shade} label={`${f.series} since ${labels[0]}`} />
       </div>
       <footer className="mt-2 text-[12px] text-ink-3">
@@ -180,38 +180,40 @@ const FactorCard = memo(function FactorCard({ f, from, xs, labels, gold, shade }
   );
 });
 
-function CentralBankCard({ cb, signal }: { cb: Report["centralBanks"]; signal: Signal }) {
-  const rows = cb.rows;
-  const last = rows[rows.length - 1];
-  const peak = rows.reduce((a, r) => (r.tonnes > a.tonnes ? r : a));
-  const early = rows.filter((r) => r.year <= 2021);
-  const late = rows.filter((r) => r.year >= 2022);
-  const avg = (a: typeof rows) => a.reduce((s, r) => s + r.tonnes, 0) / a.length;
+function SupplyDemandCard({ sd, signal }: { sd: Report["supplyDemand"]; signal: Signal }) {
+  const rows = sd.rows;
+  const first = rows[0], last = rows[rows.length - 1];
+  const deficits = rows.filter((r) => r.balance < 0);
+  const share = (r: (typeof rows)[number]) => (r.solar / r.demand) * 100;
+  const indShare = (last.industrial / last.demand) * 100;
   return (
-    <article id="f-central-banks" className="scroll-mt-32 rounded-2xl border border-line bg-surface p-4 sm:p-5 lg:col-span-2">
+    <article id="f-supply-demand" className="scroll-mt-32 rounded-2xl border border-line bg-surface p-4 sm:p-5 lg:col-span-2">
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h4 className="text-[19px] leading-tight font-semibold">Central bank buying</h4>
-          <div className="mt-0.5 text-[13px] text-ink-2">Net gold purchases by central banks, tonnes per year</div>
+          <h4 className="text-[19px] leading-tight font-semibold">Supply, demand and solar</h4>
+          <div className="mt-0.5 text-[13px] text-ink-2">World silver supply and demand, million troy ounces per year</div>
         </div>
         <SignalBadge signal={signal} />
       </header>
       <p className="mt-3 max-w-3xl text-[15px] leading-relaxed text-ink-2">
-        Through the 1990s and 2000s central banks were net sellers of gold. They turned into buyers in 2010, and after Western governments froze
-        Russia&rsquo;s currency reserves in 2022 their buying roughly doubled as countries such as China, Poland, Turkey and India moved
-        reserves out of dollars. This is the main reason gold rose from 2022 to early 2026 even while interest rates were climbing, which would
-        normally have pushed it down.
+        Unlike gold, most silver is used up. In {last.year} industry took {indShare.toFixed(0)}% of all the silver demanded, and solar panels alone took{" "}
+        {share(last).toFixed(0)}%, up from {share(first).toFixed(0)}% in {first.year}. Supply has barely changed over the same years, because most silver is mined
+        as a by-product of copper, lead, zinc and gold and does not respond quickly to its own price. Demand has been larger than supply
+        in {deficits.length} of the last {rows.length} years. These are yearly estimates, so they explain the background to the price, not its month-to-month moves.
       </p>
       <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4 sm:grid-cols-4">
-        <Stat label={`${last.year}`} value={`${num(last.tonnes)} t`} sub="latest full year" />
-        <Stat label="Record year" value={`${num(peak.tonnes)} t`} sub={`${peak.year}`} />
-        <Stat label={`${early[0].year} to 2021`} value={`${num(avg(early))} t`} sub="average per year" />
-        <Stat label={`2022 to ${last.year}`} value={`${num(avg(late))} t`} sub="average per year" />
+        <Stat label={`Demand, ${last.year}`} value={`${num(last.demand)} Moz`} sub={`supply was ${num(last.supply)} Moz`} />
+        <Stat label={last.balance < 0 ? `Shortfall, ${last.year}` : `Surplus, ${last.year}`} value={`${num(Math.abs(last.balance))} Moz`} sub={last.balance < 0 ? "demand above supply" : "supply above demand"} />
+        <Stat label="Industrial demand" value={`${num(last.industrial)} Moz`} sub={`${num(first.industrial)} Moz in ${first.year}`} />
+        <Stat label="Solar demand" value={`${num(last.solar)} Moz`} sub={`${num(first.solar)} Moz in ${first.year}`} />
       </div>
       <div className="mt-4 border-t border-line pt-3">
-        <CentralBankChart rows={rows} />
+        <SupplyDemandChart rows={rows} />
       </div>
-      <footer className="mt-2 text-[12px] text-ink-3">Source: {cb.source}. Annual figures as published in each year&rsquo;s report; the Council revises them later, so other sources can differ by a few tonnes. The current year is added once its full-year report is out.</footer>
+      <footer className="mt-2 text-[12px] text-ink-3">
+        Source: {sd.source} (compiled by Metals Focus). Demand includes coins and bars bought by investors but not exchange-traded funds. The Institute revises
+        earlier years in each edition, so other sources can differ. The current year is added by hand once its survey is published.
+      </footer>
     </article>
   );
 }

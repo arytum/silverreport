@@ -1,5 +1,5 @@
 import { report, type Signal } from "@/lib/data";
-import { dayLabel, linkWords, monthLabel, pct, signed, ts, usd } from "@/lib/format";
+import { dayLabel, linkWords, monthLabel, pct, price, signed, ts } from "@/lib/format";
 import { PriceTracker } from "@/components/PriceTracker";
 import { Factors } from "@/components/Factors";
 import { Logo } from "@/components/Logo";
@@ -15,19 +15,21 @@ const NAV = [
   ["Sources", "#sources"],
 ] as const;
 
-// The five chapters of the last 30 years. Prices are filled in from the data.
+// The chapters of the last 30 years. Prices are filled in from the data.
+// "ATH" stands for the month of the record monthly average.
 const ERAS = [
-  { from: null, to: "2001-04", title: "The unloved metal", text: "Stocks were booming, the dollar was strong and inflation was tame. Central banks, including the Bank of England, were selling their gold. Prices sank to a 20-year low." },
-  { from: "2001-04", to: "2011-09", title: "The great bull run", text: "A falling dollar, the launch of gold ETFs in 2004, surging demand from China and India, then the 2008 financial crisis and money-printing by the Fed. Gold rose year after year for a decade." },
-  { from: "2011-09", to: "2015-12", title: "The hangover", text: "The crisis faded, the Fed signalled an end to stimulus, real interest rates rose and the dollar strengthened. Gold lost more than a third of its value." },
-  { from: "2015-12", to: "2020-08", title: "Rates fall below zero", text: "Real interest rates slid back below zero, then the pandemic brought the largest stimulus in history. Gold set a new record above $2,000." },
-  { from: "2020-08", to: "2022-10", title: "The rate shock", text: "Inflation hit 40-year highs, but the Fed's fastest rate hikes in decades and a soaring dollar outweighed it. Gold drifted lower, a reminder that inflation alone does not lift gold." },
-  { from: "2022-10", to: "ATH", title: "Central banks take over", text: "After Russia's reserves were frozen, central banks bought gold at more than twice their earlier pace. Gold broke its old link to interest rates and roughly tripled." },
-  { from: "ATH", to: null, title: "The correction", text: "From its record, gold has given back a large share of the gains as real interest rates and the dollar turned higher again." },
+  { from: null, to: "2001-11", title: "The forgotten metal", text: "Stocks were booming, the dollar was strong and inflation was tame. Silver sat near $5 for years. The one jolt came in early 1998, when Warren Buffett's Berkshire Hathaway revealed it had bought a large stockpile and the price briefly jumped to about $7." },
+  { from: "2001-11", to: "2008-03", title: "The commodity boom", text: "A falling dollar and fast growth in China lifted almost every raw material, and silver rose more than fourfold. The first silver exchange-traded fund opened in 2006, which made it easy for ordinary investors to buy." },
+  { from: "2008-03", to: "2008-10", title: "The crisis crash", text: "In the 2008 financial crisis silver lost almost half its value in seven months. Gold held up far better over the same months. Investors sold what they could, and factories needed less metal." },
+  { from: "2008-10", to: "2011-04", title: "The run toward $50", text: "Near-zero interest rates, money-printing by the Fed and a weak dollar sent investors into precious metals. Silver rose far faster than gold, and daily prices came close to $50 in late April 2011. One ounce of gold then bought fewer ounces of silver than at any other time in these 30 years." },
+  { from: "2011-04", to: "2020-03", title: "The long slide", text: "The rally broke within days in May 2011 and silver then fell for years alongside gold, as the dollar strengthened and the Fed moved away from stimulus. It ended in the pandemic panic of March 2020. That spring silver was cheaper compared with gold than at any other time in this data." },
+  { from: "2020-03", to: "2024-02", title: "Rebound, then a stall", text: "Silver nearly doubled in five months as governments and central banks poured out stimulus. After that it went sideways for more than three years, mostly between $19 and $28, even though solar panel makers were using more of it and, from 2021, demand ran ahead of supply." },
+  { from: "2024-02", to: "ATH", title: "The breakout", text: "Silver roughly quadrupled in under two years. Gold was setting records at the same time, but silver climbed much faster. In October 2025 it passed its 2011 peak, and in late January 2026 daily prices went above $100. The data shows the size of the move; it does not single out one cause." },
+  { from: "ATH", to: null, title: "The collapse", text: "The record lasted days. Futures prices fell by almost a third in a single session on January 30, 2026 and kept sliding through the year. Gold has fallen too, though by much less, so silver is again cheap next to gold." },
 ] as const;
 
 export default function Page() {
-  const { months, gold, goldReal, recession, daily, headline: h, factors, centralBanks, outlook } = report;
+  const { months, silver, silverReal, recession, daily, headline: h, factors, supplyDemand, outlook } = report;
 
   // ---- headline numbers
   const priceOn = (daysAgo: number) => {
@@ -47,11 +49,12 @@ export default function Page() {
   const realMultiple = h.last / h.realStart;
 
   // ---- scoreboard
-  const cbLast = centralBanks.rows[centralBanks.rows.length - 1];
-  const cbSignal: Signal = cbLast.tonnes > centralBanks.median * 1.1 ? "tailwind" : cbLast.tonnes < centralBanks.median * 0.7 ? "headwind" : "neutral";
+  // supply and demand is annual: a shortfall bigger than 5% of demand counts as support, any surplus as a drag
+  const sdLast = supplyDemand.rows[supplyDemand.rows.length - 1];
+  const sdSignal: Signal = sdLast.balance < -0.05 * sdLast.demand ? "tailwind" : sdLast.balance > 0 ? "headwind" : "neutral";
   const board = [
     ...factors.map((f) => ({ id: f.id, name: f.name, signal: f.stats.signal })),
-    { id: "central-banks", name: "Central bank buying", signal: cbSignal },
+    { id: "supply-demand", name: "Supply and demand", signal: sdSignal },
   ];
   const tail = board.filter((b) => b.signal === "tailwind");
   const head = board.filter((b) => b.signal === "headwind");
@@ -60,21 +63,31 @@ export default function Page() {
 
   // ---- ranking by strength of link
   const ranked = factors.filter((f) => f.stats.corrAll != null).sort((a, b) => Math.abs(b.stats.corrAll!) - Math.abs(a.stats.corrAll!));
-  const drivers = ranked.filter((f) => f.id !== "silver" && f.id !== "copper");
-  const weakest = ranked.filter((f) => ["vix", "geopolitical-risk", "sp500", "inflation"].includes(f.id));
+  // other precious metals move with silver for the same reasons, so they are not counted as outside drivers
+  const METALS = ["gold", "gold-silver-ratio", "platinum"];
+  const drivers = ranked.filter((f) => !METALS.includes(f.id));
   const get = (id: string) => factors.find((f) => f.id === id)!;
-  const ry = get("real-yield"), usdF = get("dollar");
+  const goldF = get("gold"), ratioF = get("gold-silver-ratio"), usdF = get("dollar"), copperF = get("copper");
+  const fearIds = ["vix", "credit-spreads"];
+  const fear = fearIds.map(get);
+  const noLink = ["fed-funds", "treasury-10y", "m2", "industrial-production", "electronics"].map(get).filter((f) => Math.abs(f.stats.corrAll ?? 0) < 0.15);
+  // lower-case a factor name for use mid-sentence, keeping names such as US and Fed
+  const lc = (n: string) => (/^(US|Fed)\b/.test(n) ? n : n[0].toLowerCase() + n.slice(1));
+  const list = (a: string[]) => a.join(", ").replace(/, ([^,]*)$/, " and $1");
+  const ratioValues = ratioF.values.filter((v): v is number => v != null);
+  const ratioAvg = ratioValues.reduce((a, b) => a + b, 0) / ratioValues.length;
+  const swing = outlook.sigma / outlook.goldSigma;
 
   // ---- eras
   const idx = (m: string | null, fallback: number) => (m == null ? fallback : m === "ATH" ? months.indexOf(h.athMonth) : months.indexOf(m));
   const eras = ERAS.map((e) => {
     const a = idx(e.from, 0), b = idx(e.to, months.length - 1);
-    const end = e.to == null ? h.last : gold[b];
-    return { ...e, a: months[a], b: months[b], start: gold[a], end, change: (end / gold[a] - 1) * 100 };
+    const end = e.to == null ? h.last : silver[b];
+    return { ...e, a: months[a], b: months[b], start: silver[a], end, change: (end / silver[a] - 1) * 100 };
   });
 
   // ---- outlook
-  const hist = months.slice(-25).map((m, i) => ({ label: monthLabel(m), v: gold.slice(-25)[i] }));
+  const hist = months.slice(-25).map((m, i) => ({ label: monthLabel(m), v: silver.slice(-25)[i] }));
   hist[hist.length - 1] = { label: "Today", v: h.last };
   const [ly, lm] = months[months.length - 1].split("-").map(Number);
   const futureLabels = outlook.cone.map((c) => {
@@ -91,8 +104,8 @@ export default function Page() {
           <a href="#top" className="flex shrink-0 items-center gap-2">
             <Logo className="size-7" />
             <span className="leading-tight">
-              <span className="block text-[15px] font-semibold tracking-tight">Tummala Gold</span>
-              <span className="block text-[10px] font-medium uppercase tracking-wider text-ink-3">Gold Price Report</span>
+              <span className="block text-[15px] font-semibold tracking-tight">Tummala Silver</span>
+              <span className="block text-[10px] font-medium uppercase tracking-wider text-ink-3">Silver Price Report</span>
             </span>
           </a>
           <nav aria-label="Sections" className="no-scrollbar -mr-4 flex flex-1 gap-1 overflow-x-auto pr-4 sm:justify-end">
@@ -106,7 +119,7 @@ export default function Page() {
       <main id="top" className="mx-auto max-w-6xl px-4 pb-24 sm:px-6">
         {/* ---------- Price ---------- */}
         <section id="price" className="pt-8 sm:pt-12">
-          <PriceTracker months={months} gold={gold} goldReal={goldReal} recession={recession} daily={daily}
+          <PriceTracker months={months} silver={silver} silverReal={silverReal} recession={recession} daily={daily}
             last={h.last} prev={h.prev} lastDate={h.lastDate} athDaily={h.athDaily} athDate={h.athDate} />
           <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {tiles.map((t) => (
@@ -117,7 +130,7 @@ export default function Page() {
             ))}
             <div className="rounded-2xl border border-line bg-surface p-4">
               <dt className="text-[12px] font-medium uppercase tracking-wider text-ink-3">Record high</dt>
-              <dd className="tnum mt-1 text-[22px] font-semibold">{usd(h.athDaily)}</dd>
+              <dd className="tnum mt-1 text-[22px] font-semibold">{price(h.athDaily)}</dd>
               <dd className="text-[12px] text-ink-2">{dayLabel(h.athDate)}</dd>
             </div>
             <div className="rounded-2xl border border-line bg-surface p-4">
@@ -131,26 +144,32 @@ export default function Page() {
         {/* ---------- Summary ---------- */}
         <section id="summary" className="mt-16 sm:mt-20">
           <Kicker>The short version</Kicker>
-          <H2>Thirty years of gold, and what actually moves it</H2>
+          <H2>Thirty years of silver, and what actually moves it</H2>
           <Lede>
-            This report tracks the gold price since {monthLabel(h.startMonth)} and tests it against {factors.length + 1} things people say drive it.
-            Each one gets a chart, a plain explanation and a verdict on whether it is helping or hurting gold today.
+            This report tracks the silver price since {monthLabel(h.startMonth)} and tests it against {factors.length + 1} things people say drive it.
+            Each one gets a chart, a plain explanation and a verdict on whether it is helping or hurting silver today.
           </Lede>
           <ol className="mt-8 grid gap-4 md:grid-cols-2">
-            <Takeaway n={1} title={`Gold is up ${multiple.toFixed(1)} times in 30 years`}>
-              From {usd(h.start)} to {usd(h.last)}, an average of {h.cagr}% a year. After inflation it is still up {realMultiple.toFixed(1)} times, so it has
-              done far more than just hold its value.
+            <Takeaway n={1} title={`Silver is up ${multiple.toFixed(1)} times in 30 years, on a very rough road`}>
+              From {price(h.start)} to {price(h.last)}, an average of {h.cagr}% a year, or {realMultiple.toFixed(1)} times after inflation. But it is{" "}
+              {pct(fromAth, 0).replace("−", "")} below its {dayLabel(h.athDate)} record of {price(h.athDaily)}, and its typical monthly swing is {swing.toFixed(1)} times
+              the size of gold&rsquo;s.
             </Takeaway>
-            <Takeaway n={2} title="The dollar and real interest rates matter most">
-              Of the true drivers, the strongest links are with {drivers[0].name} ({signed(drivers[0].stats.corrAll!)}) and {drivers[1].name.toLowerCase()} ({signed(drivers[1].stats.corrAll!)}). In years the dollar fell, gold averaged {pct(usdF.stats.goldWhenDown!)}; in years it rose, just {pct(usdF.stats.goldWhenUp!)}.
+            <Takeaway n={2} title="Gold sets the direction, silver exaggerates it">
+              Gold has the strongest link to silver of anything tested ({signed(goldF.stats.corrAll!)}). In years gold rose, silver averaged{" "}
+              {pct(goldF.stats.silverWhenUp!)}; in years gold fell, {pct(goldF.stats.silverWhenDown!)}. One ounce of gold now buys {ratioF.stats.latest.toFixed(0)} ounces
+              of silver, against a 30-year average of {ratioAvg.toFixed(0)}.
             </Takeaway>
-            <Takeaway n={3} title="Fear moves gold less than you would think">
-              {weakest.map((f) => `${f.name} (${signed(f.stats.corrAll!)})`).join(", ").replace(/, ([^,]*)$/, " and $1")} show almost no consistent link over 30 years.
-              Crises cause short spikes; money and rates set the trend.
+            <Takeaway n={3} title="Silver is also an industrial metal, and it shows">
+              Outside the precious metals, the strongest links are with {lc(drivers[0].name)} ({signed(drivers[0].stats.corrAll!)}) and{" "}
+              {lc(drivers[1].name)} ({signed(drivers[1].stats.corrAll!)}). Fear has hurt silver more often than it has helped:{" "}
+              {list(fear.map((f) => `${lc(f.name)} (${signed(f.stats.corrAll!)})`))} both move slightly against it.
+              {noLink.length > 1 && <> No consistent link at all: {list(noLink.map((f) => lc(f.name)))}.</>}
             </Takeaway>
-            <Takeaway n={4} title={lean === "against" ? "Right now, more factors lean against gold" : lean === "for" ? "Right now, more factors lean in gold's favour" : "Right now, the picture is balanced"}>
-              {head.length} of {board.length} factors are weighing on gold and {tail.length} {tail.length === 1 ? "is" : "are"} supporting it. Gold is {pct(fromAth, 0).replace("−", "")} below
-              its {dayLabel(h.athDate)} record of {usd(h.athDaily)}, with real interest rates at {ry.stats.latest.toFixed(2)}%.
+            <Takeaway n={4} title={lean === "against" ? "Right now, more factors lean against silver" : lean === "for" ? "Right now, more factors lean in silver's favour" : "Right now, the picture is balanced"}>
+              {head.length} of {board.length} factors are weighing on silver and {tail.length} {tail.length === 1 ? "is" : "are"} supporting it. Over the last six
+              months gold {goldF.stats.change6! >= 0 ? "rose" : "fell"} {Math.abs(goldF.stats.change6!).toFixed(0)}%, the dollar {usdF.stats.change6! >= 0 ? "rose" : "fell"}{" "}
+              {Math.abs(usdF.stats.change6!).toFixed(1)}% and copper {copperF.stats.change6! >= 0 ? "rose" : "fell"} {Math.abs(copperF.stats.change6!).toFixed(0)}%.
             </Takeaway>
           </ol>
         </section>
@@ -158,7 +177,7 @@ export default function Page() {
         {/* ---------- History ---------- */}
         <section id="history" className="mt-16 sm:mt-20">
           <Kicker>History</Kicker>
-          <H2>The last 30 years in seven chapters</H2>
+          <H2>The last 30 years in eight chapters</H2>
           <div className="mt-6 overflow-hidden rounded-2xl border border-line bg-surface">
             {eras.map((e, i) => (
               <div key={e.title} className={`grid gap-x-6 gap-y-1 p-4 sm:grid-cols-[170px_1fr_auto] sm:items-baseline sm:p-5 ${i ? "border-t border-line" : ""}`}>
@@ -169,7 +188,7 @@ export default function Page() {
                 </div>
                 <div className="mt-1 flex items-baseline gap-2 sm:mt-0 sm:block sm:text-right">
                   <div className={`tnum text-[19px] font-semibold ${e.change >= 0 ? "text-good" : "text-bad"}`}>{pct(e.change, 0)}</div>
-                  <div className="tnum text-[13px] whitespace-nowrap text-ink-2">{usd(e.start)} → {usd(e.end)}</div>
+                  <div className="tnum text-[13px] whitespace-nowrap text-ink-2">{price(e.start)} → {price(e.end)}</div>
                 </div>
               </div>
             ))}
@@ -179,15 +198,15 @@ export default function Page() {
         {/* ---------- Drivers ---------- */}
         <section id="drivers" className="mt-16 sm:mt-20">
           <Kicker>Drivers</Kicker>
-          <H2>Which factors have the strongest link to gold?</H2>
+          <H2>Which factors have the strongest link to silver?</H2>
           <Lede>
-            Each bar compares 12-month moves in a factor with 12-month moves in gold since {monthLabel(h.startMonth)}. A score of +1 would mean they always
+            Each bar compares 12-month moves in a factor with 12-month moves in silver since {monthLabel(h.startMonth)}. A score of +1 would mean they always
             move together, −1 that they always move in opposite directions, and 0 that there is no pattern.
           </Lede>
           <div className="mt-6 rounded-2xl border border-line bg-surface p-4 sm:p-6">
             <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px] text-ink-2">
-              <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: "var(--neg)" }} /> Moves against gold</span>
-              <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: "var(--pos)" }} /> Moves with gold</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: "var(--neg)" }} /> Moves against silver</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: "var(--pos)" }} /> Moves with silver</span>
             </div>
             <ul>
               {ranked.map((f) => {
@@ -216,19 +235,21 @@ export default function Page() {
               })}
             </ul>
             <p className="mt-4 border-t border-line pt-4 text-[13px] leading-relaxed text-ink-2">
-              A link is not proof of cause. Silver and copper rise with gold mostly because the same forces move all metals. Central bank buying is reported
-              yearly, so it is covered in its own chart below. Tap any row to jump to its chart.
+              A link is not proof of cause. Gold and platinum rise with silver mostly because the same forces move all precious metals, and the
+              gold-to-silver ratio has silver in its own calculation, so its strong score is partly arithmetic. Supply and demand are reported yearly,
+              so they are covered in their own chart below. Tap any row to jump to its chart.
             </p>
           </div>
 
           <h3 className="mt-10 font-display text-[24px] font-medium">Where each factor stands today</h3>
           <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-ink-2">
-            A factor counts as supporting gold when its move over the last six months is unusually large for it and points in the direction that has
-            historically gone with higher gold prices.
+            A factor counts as supporting silver when its move over the last six months is unusually large for it and points in the direction that has
+            historically gone with higher silver prices. Gold, platinum and the gold-to-silver ratio often land on the same side, because they measure
+            closely related things.
           </p>
           <div className="mt-5 grid gap-4 md:grid-cols-3">
-            <Board title="Supporting gold" signal="tailwind" items={tail} />
-            <Board title="Weighing on gold" signal="headwind" items={head} />
+            <Board title="Supporting silver" signal="tailwind" items={tail} />
+            <Board title="Weighing on silver" signal="headwind" items={head} />
             <Board title="Neutral or no reliable link" signal="neutral" items={rest} />
           </div>
         </section>
@@ -236,23 +257,24 @@ export default function Page() {
         {/* ---------- Factors ---------- */}
         <section id="factors" className="mt-16 sm:mt-20">
           <Kicker>Factors</Kicker>
-          <H2>{factors.length + 1} factors, each charted against gold</H2>
+          <H2>{factors.length + 1} factors, each charted against silver</H2>
           <Lede>
-            Every card shows gold on top and the factor underneath on the same timeline, so you can see when they moved together. Shaded bands are US
+            Every card shows silver on top and the factor underneath on the same timeline, so you can see when they moved together. Shaded bands are US
             recessions. Drag across any chart to read both values for a given month.
           </Lede>
           <div className="mt-6">
-            <Factors months={months} gold={gold} recession={recession} factors={factors} centralBanks={centralBanks} cbSignal={cbSignal} />
+            <Factors months={months} silver={silver} recession={recession} factors={factors} supplyDemand={supplyDemand} sdSignal={sdSignal} />
           </div>
         </section>
 
         {/* ---------- Outlook ---------- */}
         <section id="outlook" className="mt-16 sm:mt-20">
           <Kicker>Outlook</Kicker>
-          <H2>Where could gold go from here?</H2>
+          <H2>Where could silver go from here?</H2>
           <Lede>
-            Nobody can predict the gold price. What the data can show is the range of outcomes that would be normal, based on how much gold has moved
-            from month to month over the last 30 years.
+            Nobody can predict the silver price. What the data can show is the range of outcomes that would be normal, based on how much silver has moved
+            from month to month over the last 30 years. Silver is a much jumpier metal than gold: its typical monthly swing is about {outlook.sigma.toFixed(0)}%,
+            against about {outlook.goldSigma.toFixed(0)}% for gold. That is why the range below is so wide.
           </Lede>
           <div className="mt-6 rounded-2xl border border-line bg-surface p-4 sm:p-6">
             <ConeChart history={hist} cone={outlook.cone} futureLabels={futureLabels} />
@@ -276,24 +298,24 @@ export default function Page() {
                     return (
                       <tr key={m} className="border-t border-line">
                         <th scope="row" className="py-2.5 text-left font-medium">{m} months <span className="block text-[12px] font-normal text-ink-2 sm:inline">{futureLabels[m]}</span></th>
-                        <td className="py-2.5 text-right">{usd(c.p10)}</td>
-                        <td className="py-2.5 text-right font-semibold">{usd(c.p50)}</td>
-                        <td className="py-2.5 text-right">{usd(c.p90)}</td>
+                        <td className="py-2.5 text-right">{price(c.p10)}</td>
+                        <td className="py-2.5 text-right font-semibold">{price(c.p50)}</td>
+                        <td className="py-2.5 text-right">{price(c.p90)}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
               <p className="mt-3 text-[13px] leading-relaxed text-ink-2">
-                Low and high ends mark the range that would contain 8 out of 10 outcomes if the future behaves like the past. One time in ten gold would
-                end up below the low end, and one time in ten above the high end.
+                Low and high ends mark the range that would contain 8 out of 10 outcomes if the future behaves like the past. One time in ten silver would
+                end up below the low end, and one time in ten above the high end. After two years the high end is more than double the low end.
               </p>
             </div>
 
             <div className="rounded-2xl border border-line bg-surface p-4 sm:p-6">
               <h3 className="text-[17px] font-semibold">What history says about any 12 months</h3>
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-4">
-                <Fact label="Gold was higher a year later" value={`${h12.shareUp}%`} sub={`of ${h12.windows} rolling 12-month periods`} />
+                <Fact label="Silver was higher a year later" value={`${h12.shareUp}%`} sub={`of ${h12.windows} rolling 12-month periods`} />
                 <Fact label="Typical year" value={pct(h12.median)} sub="median 12-month change" />
                 <Fact label="Best 12 months" value={pct(h12.best)} sub="largest gain on record here" />
                 <Fact label="Worst 12 months" value={pct(h12.worst)} sub="largest loss on record here" />
@@ -301,17 +323,17 @@ export default function Page() {
               <p className="mt-4 border-t border-line pt-4 text-[14px] leading-relaxed text-ink-2">
                 <strong className="font-semibold text-ink">The current tilt:</strong>{" "}
                 {lean === "against"
-                  ? `with ${head.length} factors weighing on gold and ${tail.length} supporting it, conditions point toward the lower half of the range until that changes. Watch real interest rates and the dollar: gold's strongest years came when both were falling.`
+                  ? `with ${head.length} factors weighing on silver and ${tail.length} supporting it, conditions point toward the lower half of the range until that changes. Watch gold and the dollar: silver's strongest years came when gold was rising and the dollar was falling.`
                   : lean === "for"
-                    ? `with ${tail.length} factors supporting gold and ${head.length} weighing on it, conditions point toward the upper half of the range. Watch real interest rates and the dollar: a sharp rise in either has ended past rallies.`
-                    : `factors supporting gold (${tail.length}) and weighing on it (${head.length}) are roughly even, so there is no strong lean either way. Watch real interest rates and the dollar for the next signal.`}
+                    ? `with ${tail.length} factors supporting silver and ${head.length} weighing on it, conditions point toward the upper half of the range. Watch gold and the dollar: a fall in gold or a sharp rise in the dollar has ended past rallies.`
+                    : `factors supporting silver (${tail.length}) and weighing on it (${head.length}) are roughly even, so there is no strong lean either way. Watch gold and the dollar for the next signal.`}
               </p>
             </div>
           </div>
           <p className="mt-4 rounded-xl bg-mute-bg p-4 text-[13px] leading-relaxed text-ink-2">
-            This is a statistical illustration, not a forecast and not investment advice. It assumes gold keeps its 30-year average drift ({(outlook.mu * 12).toFixed(1)}% a
-            year) and its usual monthly swings ({outlook.sigma.toFixed(1)}%), and it knows nothing about future events. Real markets produce larger surprises than this
-            kind of model allows.
+            This is a statistical illustration, not a forecast and not investment advice. It assumes silver keeps its 30-year average drift ({(outlook.mu * 12).toFixed(1)}% a
+            year) and its usual monthly swings ({outlook.sigma.toFixed(1)}%), and it knows nothing about future events. Silver in particular produces larger surprises than
+            this kind of model allows: it fell by almost a third in one day in January 2026, a move the model would treat as close to impossible.
           </p>
         </section>
 
@@ -323,20 +345,21 @@ export default function Page() {
             <div className="rounded-2xl border border-line bg-surface p-4 sm:p-6">
               <h3 className="text-[17px] font-semibold text-ink">Data</h3>
               <ul className="mt-3 list-disc space-y-2 pl-5">
-                <li><strong className="font-semibold text-ink">Gold price:</strong> monthly averages from the public gold-prices dataset on DataHub; daily and live prices are COMEX gold futures from Yahoo Finance.</li>
-                <li><strong className="font-semibold text-ink">Economic series:</strong> FRED, the Federal Reserve Bank of St. Louis database (interest rates, dollar index, CPI, money supply, debt, VIX, oil, copper, policy uncertainty, unemployment, recession dates).</li>
-                <li><strong className="font-semibold text-ink">Stocks, silver, Bitcoin:</strong> Yahoo Finance.</li>
+                <li><strong className="font-semibold text-ink">Silver price:</strong> from {monthLabel(report.join.futuresFrom)} onward, the monthly average of daily COMEX silver futures closes from Yahoo Finance, which is also the source of the daily and live prices. Before that, where Yahoo has no data, monthly averages from the World Bank&rsquo;s commodity price data (London price), taken from the public silver-prices dataset on DataHub. Over the {report.join.overlapMonths} months where both exist they differ by {Math.abs((report.join.meanRatio - 1) * 100).toFixed(2)}% on average and never by more than {report.join.maxGap}%, so the two are joined without any adjustment. The World Bank file rounds to the nearest 10 cents.</li>
+                <li><strong className="font-semibold text-ink">Gold and platinum:</strong> gold monthly averages from the DataHub gold-prices dataset, extended with futures from Yahoo Finance; platinum futures from Yahoo Finance.</li>
+                <li><strong className="font-semibold text-ink">Economic series:</strong> FRED, the Federal Reserve Bank of St. Louis database (interest rates, dollar index, CPI, money supply, industrial production, semiconductor output, the Philadelphia Fed survey, the OECD leading indicator, VIX, credit spreads, oil, copper, recession dates).</li>
+                <li><strong className="font-semibold text-ink">Stocks:</strong> Yahoo Finance.</li>
                 <li><strong className="font-semibold text-ink">Geopolitical risk:</strong> the index by Dario Caldara and Matteo Iacoviello.</li>
-                <li><strong className="font-semibold text-ink">Central bank buying:</strong> World Gold Council, Gold Demand Trends.</li>
+                <li><strong className="font-semibold text-ink">Supply and demand:</strong> {supplyDemand.source}, compiled by Metals Focus. No free monthly figure for solar or electronics use of silver exists, so solar appears only in these yearly numbers.</li>
               </ul>
             </div>
             <div className="rounded-2xl border border-line bg-surface p-4 sm:p-6">
               <h3 className="text-[17px] font-semibold text-ink">Method</h3>
               <ul className="mt-3 list-disc space-y-2 pl-5">
-                <li><strong className="font-semibold text-ink">Link to gold</strong> is the correlation between 12-month changes in the factor and 12-month percentage changes in gold, using monthly data.</li>
+                <li><strong className="font-semibold text-ink">Link to silver</strong> is the correlation between 12-month changes in the factor and 12-month percentage changes in silver, using monthly data.</li>
                 <li><strong className="font-semibold text-ink">Today&rsquo;s verdict</strong> compares each factor&rsquo;s latest six-month move with its own history. Moves larger than half a standard deviation count; smaller ones are neutral. Factors with a link weaker than 0.15 get no verdict.</li>
-                <li><strong className="font-semibold text-ink">The outlook</strong> projects gold&rsquo;s average monthly change and its variability forward, assuming returns follow a bell curve.</li>
-                <li>Some series start later than 1996: inflation-protected bonds in 2003, silver futures in 2000, Bitcoin in 2014.</li>
+                <li><strong className="font-semibold text-ink">The outlook</strong> projects silver&rsquo;s average monthly change and its variability forward, assuming returns follow a bell curve.</li>
+                <li>Some series start later than the rest: inflation-protected bonds and inflation expectations in 2003, platinum futures in late 1997.</li>
               </ul>
             </div>
           </div>
@@ -345,7 +368,7 @@ export default function Page() {
 
       <footer className="border-t border-line">
         <div className="mx-auto max-w-6xl px-4 py-8 text-[13px] leading-relaxed text-ink-2 sm:px-6">
-          <div className="mb-3 flex items-center gap-2 text-ink"><Logo className="size-5" /><span className="text-[14px] font-semibold tracking-tight">Tummala Gold</span></div>
+          <div className="mb-3 flex items-center gap-2 text-ink"><Logo className="size-5" /><span className="text-[14px] font-semibold tracking-tight">Tummala Silver</span></div>
           <p>Data last updated {updated}. Prices refresh every few minutes while markets are open; the report data refreshes each weekday.</p>
           <p className="mt-1">For information only. Nothing here is investment advice.</p>
         </div>
@@ -355,7 +378,7 @@ export default function Page() {
 }
 
 function Kicker({ children }: { children: React.ReactNode }) {
-  return <div className="text-[13px] font-semibold uppercase tracking-[0.14em] text-gold-ink">{children}</div>;
+  return <div className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-ink">{children}</div>;
 }
 function H2({ children }: { children: React.ReactNode }) {
   return <h2 className="mt-2 max-w-3xl font-display text-[32px] leading-[1.1] font-medium tracking-tight text-balance sm:text-[42px]">{children}</h2>;
@@ -366,7 +389,7 @@ function Lede({ children }: { children: React.ReactNode }) {
 function Takeaway({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
     <li className="flex gap-4 rounded-2xl border border-line bg-surface p-4 sm:p-5">
-      <span className="font-display text-[34px] leading-none font-medium text-gold">{n}</span>
+      <span className="font-display text-[34px] leading-none font-medium text-silver">{n}</span>
       <div>
         <h3 className="text-[17px] leading-snug font-semibold">{title}</h3>
         <p className="mt-1.5 text-[15px] leading-relaxed text-ink-2">{children}</p>

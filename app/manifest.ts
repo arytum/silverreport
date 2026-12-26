@@ -2,9 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Tummala Gold: Gold Price Report",
-    short_name: "Gold",
-    description: "Live gold price, 30 years of history and the factors that move it.",
+    name: "Tummala Silver: Silver Price Report",
+    short_name: "Silver",
+    description: "Live silver price, 30 years of history and the factors that move it.",
     start_url: "/",
     display: "standalone",
     background_color: "#100f0d",

@@ -3,6 +3,9 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export const usd = (v: number, d = 0) =>
   "$" + v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 
+/** Silver price: always two decimals, e.g. $42.42 */
+export const price = (v: number) => usd(v, 2);
+
 export const num = (v: number, d = 0) =>
   v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 
@@ -27,6 +30,7 @@ export function factorValue(v: number, unit: string, decimals: number) {
     case "%": return `${n}%`;
     case "$tn": return `$${n}tn`;
     case "$/bbl": case "$/oz": case "$/t": case "$": return `$${n}`;
+    case "ratio": return `${n} to 1`;
     case "pts": return `${n} pts`;
     default: return n;
   }
@@ -36,7 +40,7 @@ export function linkWords(r: number | null) {
   if (r == null) return { strength: "Not enough data", detail: "" };
   const a = Math.abs(r);
   const strength = a >= 0.6 ? "Strong" : a >= 0.35 ? "Moderate" : a >= 0.15 ? "Weak" : "None";
-  const detail = a < 0.15 ? "no consistent pattern" : r > 0 ? "moves with gold" : "moves against gold";
+  const detail = a < 0.15 ? "no consistent pattern" : r > 0 ? "moves with silver" : "moves against silver";
   return { strength, detail };
 }
 

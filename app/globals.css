@@ -10,9 +10,9 @@
   --line: #e6e2d9;
   --grid: #ece9e1;
   --axis: #c4bfb4;
-  --gold: #b98300;
-  --gold-soft: rgba(185, 131, 0, 0.12);
-  --gold-ink: #7a5600;
+  --silver: #515c6b;
+  --silver-soft: rgba(81, 92, 107, 0.13);
+  --silver-ink: #46505d;
   --factor: #257de0;
   --factor-soft: rgba(37, 125, 224, 0.1);
   --pos: #257de0;
@@ -36,9 +36,9 @@
     --line: #2e2c27;
     --grid: #2a2824;
     --axis: #4a473f;
-    --gold: #d28e05;
-    --gold-soft: rgba(210, 142, 5, 0.16);
-    --gold-ink: #e9b949;
+    --silver: #c3cbd6;
+    --silver-soft: rgba(195, 203, 214, 0.16);
+    --silver-ink: #c3cbd6;
     --factor: #338ced;
     --factor-soft: rgba(51, 140, 237, 0.14);
     --pos: #338ced;
@@ -59,9 +59,9 @@
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
   --color-line: var(--line);
-  --color-gold: var(--gold);
-  --color-gold-soft: var(--gold-soft);
-  --color-gold-ink: var(--gold-ink);
+  --color-silver: var(--silver);
+  --color-silver-soft: var(--silver-soft);
+  --color-silver-ink: var(--silver-ink);
   --color-factor: var(--factor);
   --color-good: var(--good);
   --color-good-bg: var(--good-bg);

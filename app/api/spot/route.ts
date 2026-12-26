@@ -1,8 +1,8 @@
-// Latest gold futures price (COMEX front month) for the live tracker.
+// Latest silver futures price (COMEX front month) for the live tracker.
 export async function GET() {
   try {
-    const res = await fetch("https://query1.finance.yahoo.com/v8/finance/chart/GC=F?range=5d&interval=1d", {
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; goldreport/1.0)" },
+    const res = await fetch("https://query1.finance.yahoo.com/v8/finance/chart/SI=F?range=5d&interval=1d", {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; silverreport/1.0)" },
       cache: "no-store",
       signal: AbortSignal.timeout(8000),
     });

@@ -1,20 +1,20 @@
-// The gold bar mark: a shaded gold ingot on a white tile. One drawing shared by
+// The silver bar mark: a shaded silver ingot on a white tile. One drawing shared by
 // the header logo and the generated icons; app/icon.svg is a static copy.
-export function Mark({ size, radius = 0.25, border = false, id = "gb", className }: { size?: number; radius?: number; border?: boolean; id?: string; className?: string }) {
+export function Mark({ size, radius = 0.25, border = false, id = "sb", className }: { size?: number; radius?: number; border?: boolean; id?: string; className?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" className={className} aria-hidden="true">
       <defs>
         <linearGradient id={`${id}-top`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#fff3b8" />
-          <stop offset="1" stopColor="#f7cd52" />
+          <stop offset="0" stopColor="#ffffff" />
+          <stop offset="1" stopColor="#d3d9e0" />
         </linearGradient>
         <linearGradient id={`${id}-front`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#f2b92e" />
-          <stop offset="1" stopColor="#c98a0c" />
+          <stop offset="0" stopColor="#b4bcc6" />
+          <stop offset="1" stopColor="#7f8995" />
         </linearGradient>
         <linearGradient id={`${id}-side`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#c58a10" />
-          <stop offset="1" stopColor="#996404" />
+          <stop offset="0" stopColor="#7b8591" />
+          <stop offset="1" stopColor="#525b66" />
         </linearGradient>
       </defs>
       <rect width="24" height="24" rx={24 * radius} fill="#ffffff" />
@@ -24,7 +24,7 @@ export function Mark({ size, radius = 0.25, border = false, id = "gb", className
       <path d="M5.2 13.2h11l2.4 5.4H2.8z" fill={`url(#${id}-front)`} />
       <path d="M8.6 9.2h10.8l-3.2 4H5.2z" fill={`url(#${id}-top)`} />
       {/* shine */}
-      <path d="M6.6 14.4h2.2l-1.3 3H5.3z" fill="#ffffff" fillOpacity="0.45" />
+      <path d="M6.6 14.4h2.2l-1.3 3H5.3z" fill="#ffffff" fillOpacity="0.5" />
       <path d="M9.9 9.9h3.4l-1.9 2.4H8z" fill="#ffffff" fillOpacity="0.5" />
     </svg>
   );

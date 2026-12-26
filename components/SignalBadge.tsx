@@ -1,8 +1,8 @@
 import type { Signal } from "@/lib/data";
 
 const MAP: Record<Signal, { icon: string; label: string; cls: string }> = {
-  tailwind: { icon: "▲", label: "Supporting gold", cls: "bg-good-bg text-good" },
-  headwind: { icon: "▼", label: "Weighing on gold", cls: "bg-bad-bg text-bad" },
+  tailwind: { icon: "▲", label: "Supporting silver", cls: "bg-good-bg text-good" },
+  headwind: { icon: "▼", label: "Weighing on silver", cls: "bg-bad-bg text-bad" },
   neutral: { icon: "●", label: "Neutral right now", cls: "bg-mute-bg text-ink-2" },
   mixed: { icon: "○", label: "No reliable link", cls: "bg-mute-bg text-ink-2" },
 };
