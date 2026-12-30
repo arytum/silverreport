@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { dayLabel, monthLabel, pct, ts, usd } from "@/lib/format";
+import { dayLabel, monthLabel, ts, usd } from "@/lib/format";
 import { TimeChart } from "./TimeChart";
+import { Change } from "./Change";
 
 type Props = {
   months: string[];
@@ -124,10 +125,12 @@ export function PriceTracker(p: Props) {
           <div className="text-[13px] font-medium uppercase tracking-wider text-ink-2">Silver, US dollars per troy ounce</div>
           <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <span className="font-display text-[52px] leading-none font-medium tracking-tight sm:text-[68px]">{usd(price, 2)}</span>
-            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[15px] font-semibold ${up ? "bg-good-bg text-good" : "bg-bad-bg text-bad"}`}>
-              <span aria-hidden>{up ? "▲" : "▼"}</span>
-              {pct(dayChange, 2)} <span className="font-normal">today</span>
-            </span>
+            <Change
+              percent={dayChange} amount={price - prev} decimals={2}
+              className={`tnum inline-flex items-center gap-1 !rounded-full px-2.5 py-1 text-[15px] font-semibold ${up ? "bg-good-bg text-good" : "bg-bad-bg text-bad"}`}
+              before={<span aria-hidden>{up ? "▲" : "▼"}</span>}
+              after={<span className="font-normal">today</span>}
+            />
           </div>
           <div className="mt-2 flex items-center gap-2 text-[13px] text-ink-2">
             {live && <span className="relative inline-flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-good opacity-60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-good" /></span>}
@@ -169,7 +172,7 @@ export function PriceTracker(p: Props) {
                 <span><span className="text-ink-2">{s.labels[hi]}</span> <span className="tnum ml-1 text-[20px] font-semibold text-ink">{usd(s.ys[hi], range === "1D" || range === "1W" ? 3 : 2)}</span></span>
               ) : (
                 <span>
-                  <span className={`tnum text-[20px] font-semibold ${periodChange >= 0 ? "text-good" : "text-bad"}`}>{pct(periodChange, intraday ? 2 : 1)}</span>
+                  <Change percent={periodChange} amount={end - first} decimals={intraday ? 2 : 1} className={`tnum text-[20px] font-semibold ${periodChange >= 0 ? "text-good" : "text-bad"}`} />
                   <span className="ml-2">{s.labels[0]} to {s.labels[s.labels.length - 1]}</span>
                 </span>
               )}
