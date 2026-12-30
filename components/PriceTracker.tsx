@@ -97,7 +97,8 @@ export function PriceTracker(p: Props) {
     }
     const rows = [...p.daily];
     if (live) {
-      const d = new Date(live.time).toISOString().slice(0, 10);
+      // the exchange's own calendar day, so an evening quote is not filed under tomorrow
+      const d = new Date(live.time).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
       if (d > rows[rows.length - 1][0]) rows.push([d, live.price]);
       else rows[rows.length - 1] = [rows[rows.length - 1][0], live.price];
     }
@@ -111,10 +112,10 @@ export function PriceTracker(p: Props) {
   const hi = hover != null && hover < s.ys.length ? hover : null;
   const up = dayChange >= 0;
   const intraday = intraKey != null;
-  const note = range === "1D" ? "5-minute prices over the last 24 hours, in your local time; gaps are when the market was closed"
-    : range === "1W" ? "30-minute prices over the last 7 days, in your local time; gaps are when the market was closed"
+  const note = range === "1D" ? "5-minute prices over the last 24 hours, in your local time; trading hours only"
+    : range === "1W" ? "30-minute prices over the last 7 days, in your local time; trading hours only"
     : long ? (real ? "Monthly average, in today's dollars; latest point is the current price" : "Monthly average; latest point is the current price")
-    : "Daily close";
+    : "Daily close; trading days only";
 
   return (
     <div>
@@ -178,7 +179,7 @@ export function PriceTracker(p: Props) {
             <TimeChart
               xs={s.xs} ys={s.ys} color="var(--silver)" height={320} log={long && !real} area areaColor="var(--silver-soft)"
               fmt={(v) => `$${Number(v.toFixed(2))}`}
-              hover={hi} onHover={setHover} shade={s.shade} localTime={intraday} gapMs={range === "1D" ? 20 * 60000 : range === "1W" ? 2 * 3600000 : undefined}
+              hover={hi} onHover={setHover} shade={s.shade} localTime={intraday} trading={!long}
               label={`Silver price, ${range} range, from ${usd(first, 2)} to ${usd(end, 2)}`}
             />
           </>

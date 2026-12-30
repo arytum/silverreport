@@ -1,6 +1,6 @@
 "use client";
 import { useMemo } from "react";
-import { logTicks, nearest, niceTicks, timeTicks } from "@/lib/chart";
+import { logTicks, nearest, niceTicks, timeTicks, tradingPositions, tradingTicks } from "@/lib/chart";
 import { useWidth } from "./useWidth";
 
 type Props = {
@@ -20,19 +20,22 @@ type Props = {
   showX?: boolean;
   /** x values are real timestamps to label in the viewer's time zone */
   localTime?: boolean;
-  /** break the line where neighbouring points are further apart than this (market closed) */
-  gapMs?: number;
+  /** leave out the time when the market was closed, so only trading time takes up room */
+  trading?: boolean;
   label: string;
 };
 
 const GUTTER = 48;
 const TOP = 8;
 
-export function TimeChart({ xs, ys, color, height, log, area, areaColor, fmt, hover, onHover, shade, showX = true, localTime, gapMs, label }: Props) {
+export function TimeChart({ xs, ys, color, height, log, area, areaColor, fmt, hover, onHover, shade, showX = true, localTime, trading, label }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const bottom = showX ? 22 : 6;
   const plotW = Math.max(0, width - GUTTER);
   const plotH = height - TOP - bottom;
+
+  // horizontal position of each point: real time, or trading time with closed periods squeezed out
+  const pos = useMemo(() => (trading ? tradingPositions(xs) : xs), [xs, trading]);
 
   const g = useMemo(() => {
     const vals = ys.filter((v): v is number => v != null);
@@ -50,8 +53,9 @@ export function TimeChart({ xs, ys, color, height, log, area, areaColor, fmt, ho
       hi += pad;
       ticks = niceTicks(lo, hi, plotH < 120 ? 2 : 3);
     }
-    const t0 = xs[0], t1 = xs[xs.length - 1];
+    const t0 = pos[0], t1 = pos[pos.length - 1];
     const x = (t: number) => ((t - t0) / (t1 - t0 || 1)) * plotW;
+    const px = (i: number) => x(pos[i]);
     const y = useLog
       ? (v: number) => TOP + plotH - ((Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo))) * plotH
       : (v: number) => TOP + plotH - ((v - lo) / (hi - lo)) * plotH;
@@ -61,14 +65,14 @@ export function TimeChart({ xs, ys, color, height, log, area, areaColor, fmt, ho
     const base = TOP + plotH;
     for (let i = 0; i < xs.length; i++) {
       const v = ys[i];
-      if (v == null || (open && gapMs && xs[i] - xs[i - 1] > gapMs)) {
+      if (v == null) {
         if (open) { areaD += `L${lastX.toFixed(1)},${base}L${startX.toFixed(1)},${base}Z`; open = false; }
-        if (v == null) continue;
+        continue;
       }
-      const px = x(xs[i]), py = y(v);
-      if (!open) { d += `M${px.toFixed(1)},${py.toFixed(1)}`; areaD += `M${px.toFixed(1)},${py.toFixed(1)}`; startX = px; open = true; }
-      else { d += `L${px.toFixed(1)},${py.toFixed(1)}`; areaD += `L${px.toFixed(1)},${py.toFixed(1)}`; }
-      lastX = px;
+      const cx = px(i), py = y(v);
+      if (!open) { d += `M${cx.toFixed(1)},${py.toFixed(1)}`; areaD += `M${cx.toFixed(1)},${py.toFixed(1)}`; startX = cx; open = true; }
+      else { d += `L${cx.toFixed(1)},${py.toFixed(1)}`; areaD += `L${cx.toFixed(1)},${py.toFixed(1)}`; }
+      lastX = cx;
     }
     if (open) areaD += `L${lastX.toFixed(1)},${base}L${startX.toFixed(1)},${base}Z`;
 
@@ -77,18 +81,24 @@ export function TimeChart({ xs, ys, color, height, log, area, areaColor, fmt, ho
       let s = -1;
       for (let i = 0; i <= xs.length; i++) {
         if (i < xs.length && shade[i]) { if (s < 0) s = i; }
-        else if (s >= 0) { bands.push([x(xs[s]), x(xs[Math.min(i, xs.length - 1)])]); s = -1; }
+        else if (s >= 0) { bands.push([px(s), px(Math.min(i, xs.length - 1))]); s = -1; }
       }
     }
     const zero = !useLog && lo < 0 && hi > 0 ? y(0) : null;
-    return { x, y, d, areaD, ticks, bands, zero, xt: timeTicks(t0, t1, plotW, localTime) };
-  }, [xs, ys, log, plotW, plotH, shade, localTime, gapMs]);
+    const allTicks = trading
+      ? tradingTicks(xs, pos, plotW, localTime).map((t) => ({ px: px(t.i), label: t.label }))
+      : timeTicks(t0, t1, plotW, localTime).map((t) => ({ px: x(t.t), label: t.label }));
+    // squeezing out closed days can push two labels together; keep the first of any such pair
+    const xt: typeof allTicks = [];
+    for (const t of allTicks) if (!xt.length || t.px - xt[xt.length - 1].px >= 44) xt.push(t);
+    return { px, y, d, areaD, ticks, bands, zero, xt };
+  }, [xs, pos, ys, log, plotW, plotH, shade, localTime, trading]);
 
   function move(e: React.PointerEvent<SVGRectElement>) {
     if (!g) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const t = xs[0] + ((e.clientX - rect.left) / rect.width) * (xs[xs.length - 1] - xs[0]);
-    onHover(nearest(xs, t));
+    const t = pos[0] + ((e.clientX - rect.left) / rect.width) * (pos[pos.length - 1] - pos[0]);
+    onHover(nearest(pos, t));
   }
 
   const hv = hover != null && hover < xs.length ? ys[hover] : null;
@@ -111,10 +121,9 @@ export function TimeChart({ xs, ys, color, height, log, area, areaColor, fmt, ho
             <>
               <line x1={0} x2={plotW} y1={TOP + plotH} y2={TOP + plotH} stroke="var(--axis)" strokeWidth={1} />
               {g.xt.map((t) => {
-                const px = g.x(t.t);
-                if (px < 14 || px > plotW - 14) return null;
+                if (t.px < 14 || t.px > plotW - 14) return null;
                 return (
-                  <text key={t.t} x={px} y={height - 5} fontSize={11} fill="var(--ink-3)" textAnchor="middle" className="tnum">{t.label}</text>
+                  <text key={t.px} x={t.px} y={height - 5} fontSize={11} fill="var(--ink-3)" textAnchor="middle" className="tnum">{t.label}</text>
                 );
               })}
             </>
@@ -123,8 +132,8 @@ export function TimeChart({ xs, ys, color, height, log, area, areaColor, fmt, ho
           <path d={g.d} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
           {hover != null && hover < xs.length && (
             <>
-              <line x1={g.x(xs[hover])} x2={g.x(xs[hover])} y1={TOP} y2={TOP + plotH} stroke="var(--ink-3)" strokeWidth={1} />
-              {hv != null && <circle cx={g.x(xs[hover])} cy={g.y(hv)} r={4.5} fill={color} stroke="var(--surface)" strokeWidth={2} />}
+              <line x1={g.px(hover)} x2={g.px(hover)} y1={TOP} y2={TOP + plotH} stroke="var(--ink-3)" strokeWidth={1} />
+              {hv != null && <circle cx={g.px(hover)} cy={g.y(hv)} r={4.5} fill={color} stroke="var(--surface)" strokeWidth={2} />}
             </>
           )}
           <rect

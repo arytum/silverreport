@@ -89,3 +89,57 @@ export function nearest(xs: number[], t: number): number {
   }
   return t - xs[lo] <= xs[hi] - t ? lo : hi;
 }
+
+/**
+ * Positions for a trading-time axis: any step longer than the usual spacing (overnight
+ * break, weekend, holiday) is squeezed to one usual step, so closed hours take no room.
+ */
+export function tradingPositions(xs: number[]): number[] {
+  if (xs.length < 3) return xs.map((_, i) => i);
+  const steps = xs.slice(1).map((t, i) => t - xs[i]).sort((a, b) => a - b);
+  const base = steps[steps.length >> 1] || 1;
+  const out = [0];
+  for (let i = 1; i < xs.length; i++) {
+    const step = xs[i] - xs[i - 1];
+    out.push(out[i - 1] + (step > base * 1.5 ? base : step));
+  }
+  return out;
+}
+
+export type IndexTick = { i: number; label: string };
+
+/** Axis labels for a trading-time axis, placed on the first point of each hour, day, month or year. */
+export function tradingTicks(xs: number[], pos: number[], width: number, local = false): IndexTick[] {
+  const maxTicks = Math.max(2, Math.floor(width / 64));
+  const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const part = (t: number) => {
+    const d = new Date(t);
+    return local
+      ? { h: d.getHours(), wd: d.getDay(), day: d.getDate(), m: d.getMonth(), y: d.getFullYear() }
+      : { h: 0, wd: d.getUTCDay(), day: d.getUTCDate(), m: d.getUTCMonth(), y: d.getUTCFullYear() };
+  };
+  const p = xs.map(part);
+  const starts = (same: (a: (typeof p)[number], b: (typeof p)[number]) => boolean) => {
+    const out: number[] = [];
+    for (let i = 1; i < p.length; i++) if (!same(p[i], p[i - 1])) out.push(i);
+    return out;
+  };
+  const sameDay = (a: (typeof p)[number], b: (typeof p)[number]) => a.day === b.day && a.m === b.m && a.y === b.y;
+
+  if (local && pos[pos.length - 1] - pos[0] <= 2 * DAY) {
+    const hours = starts((a, b) => a.h === b.h && sameDay(a, b));
+    const step = [1, 2, 3, 4, 6, 12].find((s) => hours.length / s <= maxTicks) ?? 12;
+    return hours.filter((i) => p[i].h % step === 0).map((i) => ({ i, label: `${p[i].h % 12 || 12} ${p[i].h < 12 ? "AM" : "PM"}` }));
+  }
+  const days = starts(sameDay);
+  if (days.length <= 45 && days.length <= maxTicks * 7) {
+    const step = Math.ceil(days.length / maxTicks);
+    return days.filter((_, k) => k % step === 0).map((i) => ({ i, label: local ? `${WD[p[i].wd]} ${p[i].day}` : `${MONTHS[p[i].m]} ${p[i].day}` }));
+  }
+  const months = starts((a, b) => a.m === b.m && a.y === b.y);
+  const mStep = [1, 2, 3, 6].find((s) => months.length / s <= maxTicks);
+  if (mStep) return months.filter((i) => p[i].m % mStep === 0).map((i) => ({ i, label: p[i].m === 0 ? String(p[i].y) : MONTHS[p[i].m] }));
+  const years = starts((a, b) => a.y === b.y);
+  const yStep = [1, 2, 5, 10].find((s) => years.length / s <= maxTicks) ?? 10;
+  return years.filter((i) => p[i].y % yStep === 0).map((i) => ({ i, label: String(p[i].y) }));
+}
