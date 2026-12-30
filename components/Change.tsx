@@ -20,9 +20,9 @@ type Props = {
   after?: ReactNode;
 };
 
-/** A price change that switches between percent and dollars when clicked. */
+/** A price change, shown in dollars; clicking switches it to percent and back. */
 export function Change({ percent, amount, decimals = 1, amountDecimals = 2, className = "", before, after }: Props) {
-  const [inDollars, setInDollars] = useState(false);
+  const [inDollars, setInDollars] = useState(true);
   return (
     <button
       type="button"
